@@ -20,11 +20,13 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Logout
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.SystemUpdate
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -35,7 +37,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -56,6 +60,7 @@ import com.example.ui.components.StatusPill
 import com.example.ui.components.UpdateProfileDialog
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.NeutralCanvas
+import com.example.ui.theme.NeutralWhite
 import com.example.ui.theme.OutlineSubtle
 import com.example.ui.theme.PrimaryCoral
 import com.example.ui.theme.PrimaryCoralSoft
@@ -83,6 +88,8 @@ fun SettingsScreen(
     val currentName = data.currentMember?.name ?: profile?.displayName ?: "Member"
     val currentPhoto = data.currentMember?.photoData ?: profile?.photoData.orEmpty()
     var showProfileDialog by remember { mutableStateOf(false) }
+    var showUpdateApprovalDialog by remember { mutableStateOf(false) }
+    var pendingApprovalPromptAfterCheck by remember { mutableStateOf(false) }
 
     val updateInfo = data.appUpdateInfo
     val installedCode = BuildConfig.VERSION_CODE.toLong()
@@ -90,6 +97,27 @@ fun SettingsScreen(
     val hasUpdate = updateInfo != null &&
         updateInfo.latestVersionCode > installedCode &&
         updateInfo.updateUrl.startsWith("https://")
+
+    val launchApprovedUpdate: (String) -> Unit = { url ->
+        val opened = runCatching {
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+            context.startActivity(intent)
+        }
+        if (opened.isSuccess) {
+            onShowMessage("Downloading update... Approve the Android installer prompt when download finishes.")
+        } else {
+            onShowMessage("Unable to open update download link.")
+        }
+    }
+
+    LaunchedEffect(isCheckingUpdates, hasUpdate, pendingApprovalPromptAfterCheck) {
+        if (!isCheckingUpdates && pendingApprovalPromptAfterCheck) {
+            pendingApprovalPromptAfterCheck = false
+            if (hasUpdate) {
+                showUpdateApprovalDialog = true
+            }
+        }
+    }
 
     LazyColumn(
         modifier = Modifier
@@ -136,7 +164,7 @@ fun SettingsScreen(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(currentName, style = MaterialTheme.typography.titleMedium, color = TextPrimary)
                             if (!profile?.email.isNullOrBlank()) {
-                                Text(profile!!.email, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                                Text(profile.email, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
                             }
                             if (mess != null) {
                                 Spacer(modifier = Modifier.height(4.dp))
@@ -203,58 +231,65 @@ fun SettingsScreen(
                         }
                     }
 
-                    if (hasUpdate && updateInfo != null) {
+                    if (hasUpdate) {
+                        val latestVersionLabel = updateInfo.latestVersionName.ifBlank {
+                            "1.0.${updateInfo.latestVersionCode}"
+                        }
                         Surface(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(14.dp))
-                                .clickable {
-                                    val opened = runCatching {
-                                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(updateInfo.updateUrl))
-                                        context.startActivity(intent)
-                                    }
-                                    if (opened.isFailure) {
-                                        onShowMessage("Unable to open update link.")
-                                    }
-                                }
+                                .clickable { showUpdateApprovalDialog = true }
                                 .testTag("app_update_available_box"),
                             shape = RoundedCornerShape(14.dp),
                             color = PrimaryCoralSoft,
                             border = BorderStroke(1.5.dp, PrimaryCoral)
                         ) {
-                            Row(
+                            Column(
                                 modifier = Modifier.padding(14.dp),
-                                verticalAlignment = Alignment.CenterVertically
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                Icon(
-                                    imageVector = Icons.Default.SystemUpdate,
-                                    contentDescription = "New version available",
-                                    tint = PrimaryCoral,
-                                    modifier = Modifier.size(26.dp)
-                                )
-                                Spacer(modifier = Modifier.width(12.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = "New version available (${updateInfo.latestVersionName.ifBlank { "v${updateInfo.latestVersionCode}" }})",
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        color = PrimaryCoral
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(
+                                        imageVector = Icons.Default.SystemUpdate,
+                                        contentDescription = "New version available",
+                                        tint = PrimaryCoral,
+                                        modifier = Modifier.size(26.dp)
                                     )
-                                    if (updateInfo.releaseNotes.isNotBlank()) {
-                                        Spacer(modifier = Modifier.height(2.dp))
+                                    Spacer(modifier = Modifier.width(12.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
                                         Text(
-                                            text = updateInfo.releaseNotes,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = TextPrimary
+                                            text = "New version available (v$latestVersionLabel • Build ${updateInfo.latestVersionCode})",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = PrimaryCoral
                                         )
+                                        if (updateInfo.releaseNotes.isNotBlank()) {
+                                            Spacer(modifier = Modifier.height(2.dp))
+                                            Text(
+                                                text = updateInfo.releaseNotes,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = TextPrimary
+                                            )
+                                        }
                                     }
-                                    Spacer(modifier = Modifier.height(4.dp))
-                                    Text(
-                                        text = "Tap here to update the app",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = SecondarySlate
+                                }
+                                Button(
+                                    onClick = { showUpdateApprovalDialog = true },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(48.dp)
+                                        .testTag("settings_download_install_update_button"),
+                                    shape = RoundedCornerShape(10.dp),
+                                    colors = ButtonDefaults.buttonColors(containerColor = PrimaryCoral)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Download,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp)
                                     )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text("Download & Install Update", color = NeutralWhite)
                                 }
                             }
                         }
@@ -286,7 +321,10 @@ fun SettingsScreen(
                     }
 
                     OutlinedButton(
-                        onClick = onCheckForUpdates,
+                        onClick = {
+                            pendingApprovalPromptAfterCheck = true
+                            onCheckForUpdates()
+                        },
                         enabled = !isCheckingUpdates,
                         modifier = Modifier
                             .fillMaxWidth()
@@ -333,6 +371,72 @@ fun SettingsScreen(
         }
     }
 
+    if (showUpdateApprovalDialog && hasUpdate) {
+        val latestVersionLabel = updateInfo.latestVersionName.ifBlank {
+            "1.0.${updateInfo.latestVersionCode}"
+        }
+        AlertDialog(
+            onDismissRequest = { showUpdateApprovalDialog = false },
+            icon = {
+                Icon(
+                    imageVector = Icons.Default.SystemUpdate,
+                    contentDescription = null,
+                    tint = PrimaryCoral,
+                    modifier = Modifier.size(28.dp)
+                )
+            },
+            title = {
+                Text(
+                    text = "Update Available (v$latestVersionLabel)",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Installed: v$installedName (Build $installedCode)\nLatest: v$latestVersionLabel (Build ${updateInfo.latestVersionCode})",
+                        fontFamily = JetBrainsMonoFontFamily,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = SecondarySlate
+                    )
+                    if (updateInfo.releaseNotes.isNotBlank()) {
+                        Text(
+                            text = "What's new: ${updateInfo.releaseNotes}",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = TextPrimary
+                        )
+                    }
+                    Text(
+                        text = "Approve to automatically download the new update and launch the Android installer.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSecondary
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showUpdateApprovalDialog = false
+                        launchApprovedUpdate(updateInfo.updateUrl)
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = PrimaryCoral),
+                    modifier = Modifier.testTag("approve_install_update_button")
+                ) {
+                    Text("Approve & Install", color = NeutralWhite)
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showUpdateApprovalDialog = false },
+                    modifier = Modifier.testTag("dismiss_update_dialog_button")
+                ) {
+                    Text("Later", color = SecondarySlate)
+                }
+            }
+        )
+    }
+
     if (showProfileDialog) {
         UpdateProfileDialog(
             currentName = currentName,
@@ -346,3 +450,4 @@ fun SettingsScreen(
         )
     }
 }
+

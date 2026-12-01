@@ -372,8 +372,8 @@ fun MealSheetScreen(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        MealSummaryChip("Selected Day", Formatters.formatMealCount(todayTotalMeals), PrimaryCoral)
-                        MealSummaryChip("Month Total Meal Count", Formatters.formatMealCount(summary.totalMeals), SecondarySlate)
+                        MealSummaryChip("Today's Meal Count", Formatters.formatMealCount(todayTotalMeals), PrimaryCoral)
+                        MealSummaryChip("Total Meal Count", Formatters.formatMealCount(summary.totalMeals), SecondarySlate)
                         MealSummaryChip("Meal Rate", Formatters.formatRate(summary.mealRate), SuccessEmerald)
                     }
                 }
