@@ -17,7 +17,5 @@ local.properties
 .env
 debug.keystore
 *-debug.log
-
 public/assets/aistudio/
 
-public/assets/aistudio/
