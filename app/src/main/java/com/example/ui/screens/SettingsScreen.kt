@@ -1,0 +1,348 @@
+package com.example.ui.screens
+
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Logout
+import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.SystemUpdate
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.example.BuildConfig
+import com.example.ui.MessDashboardData
+import com.example.ui.components.CleanCard
+import com.example.ui.components.MemberAvatar
+import com.example.ui.components.SectionHeader
+import com.example.ui.components.StatusPill
+import com.example.ui.components.UpdateProfileDialog
+import com.example.ui.theme.JetBrainsMonoFontFamily
+import com.example.ui.theme.NeutralCanvas
+import com.example.ui.theme.OutlineSubtle
+import com.example.ui.theme.PrimaryCoral
+import com.example.ui.theme.PrimaryCoralSoft
+import com.example.ui.theme.SecondarySlate
+import com.example.ui.theme.SecondarySlateSoft
+import com.example.ui.theme.SuccessEmerald
+import com.example.ui.theme.SuccessSoft
+import com.example.ui.theme.TextPrimary
+import com.example.ui.theme.TextSecondary
+
+@Composable
+fun SettingsScreen(
+    data: MessDashboardData,
+    isBusy: Boolean,
+    isCheckingUpdates: Boolean,
+    onOpenMenu: () -> Unit,
+    onUpdateProfile: (name: String, photoData: String) -> Unit,
+    onCheckForUpdates: () -> Unit,
+    onShowMessage: (String) -> Unit,
+    onSignOut: () -> Unit
+) {
+    val context = LocalContext.current
+    val profile = data.userProfile
+    val mess = data.mess
+    val currentName = data.currentMember?.name ?: profile?.displayName ?: "Member"
+    val currentPhoto = data.currentMember?.photoData ?: profile?.photoData.orEmpty()
+    var showProfileDialog by remember { mutableStateOf(false) }
+
+    val updateInfo = data.appUpdateInfo
+    val installedCode = BuildConfig.VERSION_CODE.toLong()
+    val installedName = BuildConfig.VERSION_NAME
+    val hasUpdate = updateInfo != null &&
+        updateInfo.latestVersionCode > installedCode &&
+        updateInfo.updateUrl.startsWith("https://")
+
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(NeutralCanvas),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconButton(
+                    onClick = onOpenMenu,
+                    modifier = Modifier.testTag("settings_menu_button")
+                ) {
+                    Icon(Icons.Default.Menu, contentDescription = "Open menu", tint = SecondarySlate)
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Settings",
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = TextPrimary
+                    )
+                    Text(
+                        text = "Profile, mess account & app version",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSecondary
+                    )
+                }
+            }
+        }
+
+        // Account & Profile Update Card
+        item {
+            SectionHeader(title = "Account Profile")
+            Spacer(modifier = Modifier.height(8.dp))
+            CleanCard {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        MemberAvatar(name = currentName, photoData = currentPhoto, size = 56.dp)
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(currentName, style = MaterialTheme.typography.titleMedium, color = TextPrimary)
+                            if (!profile?.email.isNullOrBlank()) {
+                                Text(profile!!.email, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                            }
+                            if (mess != null) {
+                                Spacer(modifier = Modifier.height(4.dp))
+                                StatusPill(
+                                    text = "${mess.name} • ${if (data.isAuthorizedManager) "Manager" else "Member"}",
+                                    containerColor = if (data.isAuthorizedManager) SecondarySlateSoft else PrimaryCoralSoft,
+                                    contentColor = if (data.isAuthorizedManager) SecondarySlate else PrimaryCoral
+                                )
+                            }
+                        }
+                    }
+                    HorizontalDivider(color = OutlineSubtle)
+                    Button(
+                        onClick = { showProfileDialog = true },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("settings_update_profile_button"),
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = SecondarySlate)
+                    ) {
+                        Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Update Name & Profile Photo")
+                    }
+                }
+            }
+        }
+
+        // App Version & Update Box
+        item {
+            SectionHeader(title = "App Version & Updates")
+            Spacer(modifier = Modifier.height(8.dp))
+            CleanCard {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column {
+                            Text("Installed Version", style = MaterialTheme.typography.labelMedium, color = TextSecondary)
+                            Text(
+                                text = "v$installedName (Build $installedCode)",
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontWeight = FontWeight.SemiBold,
+                                style = MaterialTheme.typography.titleMedium,
+                                color = TextPrimary,
+                                modifier = Modifier.testTag("settings_app_version_text")
+                            )
+                        }
+                        if (!hasUpdate) {
+                            StatusPill(
+                                text = "Up to date",
+                                containerColor = SuccessSoft,
+                                contentColor = SuccessEmerald
+                            )
+                        } else {
+                            StatusPill(
+                                text = "Update ready",
+                                containerColor = PrimaryCoralSoft,
+                                contentColor = PrimaryCoral
+                            )
+                        }
+                    }
+
+                    if (hasUpdate && updateInfo != null) {
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .clickable {
+                                    val opened = runCatching {
+                                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(updateInfo.updateUrl))
+                                        context.startActivity(intent)
+                                    }
+                                    if (opened.isFailure) {
+                                        onShowMessage("Unable to open update link.")
+                                    }
+                                }
+                                .testTag("app_update_available_box"),
+                            shape = RoundedCornerShape(14.dp),
+                            color = PrimaryCoralSoft,
+                            border = BorderStroke(1.5.dp, PrimaryCoral)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(14.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.SystemUpdate,
+                                    contentDescription = "New version available",
+                                    tint = PrimaryCoral,
+                                    modifier = Modifier.size(26.dp)
+                                )
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "New version available (${updateInfo.latestVersionName.ifBlank { "v${updateInfo.latestVersionCode}" }})",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = PrimaryCoral
+                                    )
+                                    if (updateInfo.releaseNotes.isNotBlank()) {
+                                        Spacer(modifier = Modifier.height(2.dp))
+                                        Text(
+                                            text = updateInfo.releaseNotes,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = TextPrimary
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Text(
+                                        text = "Tap here to update the app",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = SecondarySlate
+                                    )
+                                }
+                            }
+                        }
+                    } else {
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = NeutralCanvas
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.CheckCircle,
+                                    contentDescription = null,
+                                    tint = SuccessEmerald,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = "You are using the latest version of MessMate.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = TextSecondary
+                                )
+                            }
+                        }
+                    }
+
+                    OutlinedButton(
+                        onClick = onCheckForUpdates,
+                        enabled = !isCheckingUpdates,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("settings_check_updates_button"),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        if (isCheckingUpdates) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                strokeWidth = 2.dp,
+                                color = PrimaryCoral
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Checking for Updates...")
+                        } else {
+                            Icon(
+                                imageVector = Icons.Default.Refresh,
+                                contentDescription = "Check for updates",
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Check for Updates")
+                        }
+                    }
+                }
+            }
+        }
+
+        // Sign Out
+        item {
+            OutlinedButton(
+                onClick = onSignOut,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(50.dp)
+                    .testTag("settings_sign_out_button"),
+                shape = RoundedCornerShape(14.dp)
+            ) {
+                Icon(Icons.Default.Logout, contentDescription = null, tint = PrimaryCoral, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("Sign Out", color = PrimaryCoral)
+            }
+        }
+    }
+
+    if (showProfileDialog) {
+        UpdateProfileDialog(
+            currentName = currentName,
+            currentPhotoData = currentPhoto,
+            isBusy = isBusy,
+            onDismiss = { showProfileDialog = false },
+            onSave = { newName, newPhoto ->
+                onUpdateProfile(newName, newPhoto)
+                showProfileDialog = false
+            }
+        )
+    }
+}

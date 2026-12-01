@@ -1,0 +1,266 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user's personal profile with mandatory display name and compressed photo data.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "description": "Firebase Auth UID" },
+        "email": { "type": "string", "description": "User Gmail address" },
+        "displayName": { "type": "string", "description": "Mandatory user display name" },
+        "photoData": { "type": "string", "description": "Photo URL or base64 JPEG thumbnail" },
+        "profileCompleted": { "type": "boolean", "description": "True once name and image are set" },
+        "messId": { "type": "string", "description": "Joined mess workspace ID" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp" }
+      },
+      "required": ["uid", "email", "displayName", "photoData", "profileCompleted", "createdAt", "updatedAt"]
+    },
+    "InviteCode": {
+      "title": "InviteCode",
+      "description": "Exact-lookup invite code mapping to a mess workspace without exposing member PII.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string" },
+        "messId": { "type": "string" },
+        "messName": { "type": "string" },
+        "creatorUid": { "type": "string" },
+        "activeManagerUid": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["code", "messId", "messName", "creatorUid", "activeManagerUid", "createdAt", "updatedAt"]
+    },
+    "MessWorkspace": {
+      "title": "MessWorkspace",
+      "description": "Shared mess group with active monthly manager, breakfast toggle, and monthly manager rotation map.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "inviteCode": { "type": "string" },
+        "activeManagerUid": { "type": "string" },
+        "activeManagerName": { "type": "string" },
+        "activeMonthKey": { "type": "string" },
+        "breakfastEnabled": { "type": "boolean" },
+        "memberUids": { "type": "array" },
+        "monthlyManagers": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "inviteCode", "activeManagerUid", "activeManagerName", "activeMonthKey", "breakfastEnabled", "memberUids", "monthlyManagers", "createdAt", "updatedAt"]
+    },
+    "MessMember": {
+      "title": "MessMember",
+      "description": "Member profile inside a mess workspace synced immediately to the manager dashboard.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "messId": { "type": "string" },
+        "name": { "type": "string" },
+        "photoData": { "type": "string" },
+        "mealActive": { "type": "boolean" },
+        "joinedDateStr": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "messId", "name", "photoData", "mealActive", "joinedDateStr", "memberUids", "createdAt", "updatedAt"]
+    },
+    "DepositEntry": {
+      "title": "DepositEntry",
+      "description": "Member deposit record managed by the active mess manager.",
+      "type": "object",
+      "properties": {
+        "messId": { "type": "string" },
+        "monthKey": { "type": "string" },
+        "memberUid": { "type": "string" },
+        "memberName": { "type": "string" },
+        "amount": { "type": "number" },
+        "dateStr": { "type": "string" },
+        "note": { "type": "string" },
+        "recordedByUid": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["messId", "monthKey", "memberUid", "memberName", "amount", "dateStr", "recordedByUid", "memberUids", "createdAt", "updatedAt"]
+    },
+    "ShoppingEntry": {
+      "title": "ShoppingEntry",
+      "description": "Shared grocery/bazaar cost entry added to common monthly expenses.",
+      "type": "object",
+      "properties": {
+        "messId": { "type": "string" },
+        "monthKey": { "type": "string" },
+        "title": { "type": "string" },
+        "amount": { "type": "number" },
+        "buyerUid": { "type": "string" },
+        "buyerName": { "type": "string" },
+        "dateStr": { "type": "string" },
+        "recordedByUid": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["messId", "monthKey", "title", "amount", "buyerUid", "buyerName", "dateStr", "recordedByUid", "memberUids", "createdAt", "updatedAt"]
+    },
+    "DailyMealEntry": {
+      "title": "DailyMealEntry",
+      "description": "Daily meal record supporting 1.0 base per meal, 0.5 half-meal, breakfast flag, and guest meal count.",
+      "type": "object",
+      "properties": {
+        "messId": { "type": "string" },
+        "monthKey": { "type": "string" },
+        "dateStr": { "type": "string" },
+        "memberUid": { "type": "string" },
+        "memberName": { "type": "string" },
+        "regularMeals": { "type": "number" },
+        "guestMeals": { "type": "number" },
+        "breakfastActive": { "type": "boolean" },
+        "updatedByUid": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["messId", "monthKey", "dateStr", "memberUid", "memberName", "regularMeals", "guestMeals", "breakfastActive", "updatedByUid", "memberUids", "createdAt", "updatedAt"]
+    },
+    "MealRequest": {
+      "title": "MealRequest",
+      "description": "Member application (abedon) to turn meals ON or OFF pending manager approval.",
+      "type": "object",
+      "properties": {
+        "messId": { "type": "string" },
+        "monthKey": { "type": "string" },
+        "requesterUid": { "type": "string" },
+        "memberName": { "type": "string" },
+        "requestedAction": { "type": "string", "enum": ["OFF", "ON"] },
+        "effectiveDateStr": { "type": "string" },
+        "reason": { "type": "string" },
+        "status": { "type": "string", "enum": ["PENDING", "APPROVED", "REJECTED"] },
+        "reviewedByUid": { "type": "string" },
+        "reviewNote": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["messId", "monthKey", "requesterUid", "memberName", "requestedAction", "effectiveDateStr", "status", "memberUids", "createdAt", "updatedAt"]
+    },
+    "BalanceAlert": {
+      "title": "BalanceAlert",
+      "description": "Low-balance alert sent manually by the mess manager to all members.",
+      "type": "object",
+      "properties": {
+        "messId": { "type": "string" },
+        "monthKey": { "type": "string" },
+        "title": { "type": "string" },
+        "message": { "type": "string" },
+        "remainingBalance": { "type": "number" },
+        "sentByUid": { "type": "string" },
+        "sentByName": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["messId", "monthKey", "title", "message", "remainingBalance", "sentByUid", "sentByName", "memberUids", "createdAt"]
+    },
+    "PublishedMonthReport": {
+      "title": "PublishedMonthReport",
+      "description": "Month-end published settlement snapshot for all members.",
+      "type": "object",
+      "properties": {
+        "messId": { "type": "string" },
+        "monthKey": { "type": "string" },
+        "managerUid": { "type": "string" },
+        "managerName": { "type": "string" },
+        "totalDeposits": { "type": "number" },
+        "totalShoppingCost": { "type": "number" },
+        "totalMeals": { "type": "number" },
+        "mealRate": { "type": "number" },
+        "memberSummaries": { "type": "array" },
+        "memberUids": { "type": "array" },
+        "publishedAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["messId", "monthKey", "managerUid", "managerName", "totalDeposits", "totalShoppingCost", "totalMeals", "mealRate", "memberSummaries", "memberUids", "publishedAt", "updatedAt"]
+    },
+    "MonthReview": {
+      "title": "MonthReview",
+      "description": "Member star rating and review for a published monthly report.",
+      "type": "object",
+      "properties": {
+        "messId": { "type": "string" },
+        "monthKey": { "type": "string" },
+        "reviewerUid": { "type": "string" },
+        "memberName": { "type": "string" },
+        "rating": { "type": "integer" },
+        "comment": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["messId", "monthKey", "reviewerUid", "memberName", "rating", "comment", "memberUids", "createdAt", "updatedAt"]
+    },
+    "AppUpdateInfo": {
+      "title": "AppUpdateInfo",
+      "description": "Read-only app version metadata for Settings update check.",
+      "type": "object",
+      "properties": {
+        "latestVersionCode": { "type": "integer" },
+        "latestVersionName": { "type": "string" },
+        "updateUrl": { "type": "string" },
+        "releaseNotes": { "type": "string" }
+      },
+      "required": ["latestVersionCode", "latestVersionName", "updateUrl"]
+    }
+  },
+  "firestore": {
+    "/appConfig/{platform}": {
+      "schema": { "$ref": "#/entities/AppUpdateInfo" },
+      "description": "Read-only client app version metadata."
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user profile with mandatory name and photo."
+    },
+    "/inviteCodes/{code}": {
+      "schema": { "$ref": "#/entities/InviteCode" },
+      "description": "Invite code lookup table."
+    },
+    "/messes/{messId}": {
+      "schema": { "$ref": "#/entities/MessWorkspace" },
+      "description": "Mess workspace root document."
+    },
+    "/messes/{messId}/members/{memberUid}": {
+      "schema": { "$ref": "#/entities/MessMember" },
+      "description": "Members belonging to a mess."
+    },
+    "/messes/{messId}/deposits/{depositId}": {
+      "schema": { "$ref": "#/entities/DepositEntry" },
+      "description": "Monthly member deposits."
+    },
+    "/messes/{messId}/shopping/{shoppingId}": {
+      "schema": { "$ref": "#/entities/ShoppingEntry" },
+      "description": "Shared grocery/bazaar expenses."
+    },
+    "/messes/{messId}/meals/{mealId}": {
+      "schema": { "$ref": "#/entities/DailyMealEntry" },
+      "description": "Daily fractional and guest meal counts."
+    },
+    "/messes/{messId}/mealRequests/{requestId}": {
+      "schema": { "$ref": "#/entities/MealRequest" },
+      "description": "User Meal ON/OFF applications awaiting manager approval."
+    },
+    "/messes/{messId}/alerts/{alertId}": {
+      "schema": { "$ref": "#/entities/BalanceAlert" },
+      "description": "Manager-triggered low-balance alerts."
+    },
+    "/messes/{messId}/monthReports/{monthKey}": {
+      "schema": { "$ref": "#/entities/PublishedMonthReport" },
+      "description": "Published monthly settlement reports."
+    },
+    "/messes/{messId}/monthReports/{monthKey}/reviews/{reviewerUid}": {
+      "schema": { "$ref": "#/entities/MonthReview" },
+      "description": "Member ratings and reviews for a published month."
+    }
+  }
+}
+
