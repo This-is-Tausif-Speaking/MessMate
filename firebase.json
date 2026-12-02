@@ -2,7 +2,8 @@
   "firestore": [
     {
       "database": "ai-studio-android-messmate-b62c393b-6228-45cc-b08c-d25f3a92787a",
-      "rules": "firestore.rules"
+      "rules": "firestore.rules",
+      "indexes": "firestore.indexes.json"
     }
   ],
   "emulators": {

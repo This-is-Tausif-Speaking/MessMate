@@ -248,6 +248,63 @@ test("Manager can create deposits, shopping, and meals; regular member cannot", 
   );
 });
 
+test("App query shapes: memberUids-scoped month queries succeed, month-only queries fail", async () => {
+  await seedMessAndTwoMembers();
+  const mgrDb = testEnv.authenticatedContext(MANAGER_UID).firestore();
+  const memberDb = testEnv.authenticatedContext(MEMBER_UID).firestore();
+  const outsiderDb = testEnv.authenticatedContext(OUTSIDER_UID).firestore();
+  const now = pastTime();
+
+  await assertSucceeds(
+    mgrDb.collection("messes").doc(MESS_ID).collection("deposits").doc("dep_q").set({
+      messId: MESS_ID,
+      monthKey: MONTH_KEY,
+      memberUid: MEMBER_UID,
+      memberName: "Nabil",
+      amount: 2500.0,
+      dateStr: DATE_STR,
+      recordedByUid: MANAGER_UID,
+      memberUids: [MANAGER_UID, MEMBER_UID],
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // The exact query the Android app runs for the live month:
+  // memberUids array-contains + monthKey equality.
+  await assertSucceeds(
+    memberDb.collection("messes").doc(MESS_ID).collection("deposits")
+      .where("memberUids", "array-contains", MEMBER_UID)
+      .where("monthKey", "==", MONTH_KEY)
+      .get()
+  );
+  // Members list (bundle load) with the same scoping.
+  await assertSucceeds(
+    memberDb.collection("messes").doc(MESS_ID).collection("members")
+      .where("memberUids", "array-contains", MEMBER_UID)
+      .get()
+  );
+
+  // Regression: the month filter alone cannot prove membership, so the whole
+  // query is denied (this is what broke login with "Unable to Load Mess").
+  await assertFails(
+    memberDb.collection("messes").doc(MESS_ID).collection("deposits")
+      .where("monthKey", "==", MONTH_KEY)
+      .get()
+  );
+  await assertFails(
+    memberDb.collection("messes").doc(MESS_ID).collection("members").get()
+  );
+
+  // An outsider borrowing a member's uid in the filter still cannot read.
+  await assertFails(
+    outsiderDb.collection("messes").doc(MESS_ID).collection("deposits")
+      .where("memberUids", "array-contains", MANAGER_UID)
+      .where("monthKey", "==", MONTH_KEY)
+      .get()
+  );
+});
+
 test("Member can create PENDING meal request; only Manager can approve", async () => {
   await seedMessAndTwoMembers();
   const mgrDb = testEnv.authenticatedContext(MANAGER_UID).firestore();
