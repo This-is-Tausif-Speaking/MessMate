@@ -23,7 +23,11 @@ if [ "$status" -ne 0 ]; then
   #          e: /abs/path/File.kt:12:34 message
   # Java:    /abs/path/File.java:12: error: message
   # AAPT:    /abs/path/res/values/strings.xml:12:4: error: message
-  grep -aE '(^e: |: error:)' "$log_file" | head -n 50 | while IFS= read -r line; do
+  # The KSP "ApplicationManager.getApplication() is null" line is logged with
+  # an error prefix during Room processing but does not fail the build; skip it.
+  grep -aE '(^e: |: error:)' "$log_file" \
+    | grep -av 'ApplicationManager.getApplication()' \
+    | head -n 50 | while IFS= read -r line; do
     if [[ "$line" =~ ^e:\ (file://)?([^:]+):([0-9]+):([0-9]+):?\ (.*)$ ]]; then
       file="${BASH_REMATCH[2]#"$ws"}"; ln="${BASH_REMATCH[3]}"; col="${BASH_REMATCH[4]}"; msg="${BASH_REMATCH[5]}"
       echo "::error file=$(esc_prop "$file"),line=$ln,col=$col::$(esc "$msg")"

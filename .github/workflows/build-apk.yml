@@ -223,6 +223,26 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
+      - name: Ensure latest-apk release is published
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          # action-gh-release uploads assets to an existing draft release
+          # without publishing it, and releases/latest/download (used by the
+          # in-app update check) only resolves published releases. Flip the
+          # draft/prerelease flags off explicitly.
+          for attempt in 1 2 3; do
+            RELEASE_ID=$(gh api "repos/${{ github.repository }}/releases?per_page=100" --jq '.[] | select(.tag_name == "latest-apk") | .id' | head -n 1)
+            if [ -n "$RELEASE_ID" ] && gh api -X PATCH "repos/${{ github.repository }}/releases/$RELEASE_ID" -F draft=false -F prerelease=false -f make_latest=true > /dev/null; then
+              echo "latest-apk release ($RELEASE_ID) is published"
+              exit 0
+            fi
+            echo "Attempt $attempt failed; retrying in 10s..."
+            sleep 10
+          done
+          echo "::error::Could not publish the latest-apk release"
+          exit 1
+
       - name: Publish APK to Public Releases Repo (if RELEASE_TOKEN is set)
         if: steps.build.outputs.has_release_token == 'true'
         continue-on-error: true
