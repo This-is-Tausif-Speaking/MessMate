@@ -67,6 +67,7 @@ import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import com.example.ui.theme.WarningAmber
 import com.example.util.Formatters
+import androidx.compose.ui.res.stringResource
 
 @Composable
 fun LowBalanceAlertDialog(
@@ -87,25 +88,25 @@ fun LowBalanceAlertDialog(
         icon = {
             Icon(Icons.Default.NotificationsActive, contentDescription = null, tint = PrimaryCoral)
         },
-        title = { Text("Send Low Balance Alert") },
+        title = { Text(stringResource(R.string.send_low_balance_alert)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    text = "This alert will appear immediately on every member's dashboard and trigger a notification.",
+                    text = stringResource(R.string.this_alert_will_appear_immediately_on_every_member_s_dashboard_and_trigger_a_notification),
                     style = MaterialTheme.typography.bodySmall,
                     color = TextSecondary
                 )
                 OutlinedTextField(
                     value = title,
                     onValueChange = { title = it },
-                    label = { Text("Alert Title") },
+                    label = { Text(stringResource(R.string.alert_title)) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(
                     value = message,
                     onValueChange = { message = it },
-                    label = { Text("Alert Message") },
+                    label = { Text(stringResource(R.string.alert_message)) },
                     minLines = 3,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -122,11 +123,11 @@ fun LowBalanceAlertDialog(
                 colors = ButtonDefaults.buttonColors(containerColor = PrimaryCoral),
                 modifier = Modifier.testTag("confirm_send_alert_button")
             ) {
-                Text("Send Alert")
+                Text(stringResource(R.string.send_alert))
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
         }
     )
 }
@@ -143,11 +144,11 @@ fun TransferAdminPickerDialog(
         onDismissRequest = onDismiss,
         containerColor = NeutralWhite,
         icon = { Icon(Icons.Default.AdminPanelSettings, contentDescription = null, tint = SecondarySlate) },
-        title = { Text("Transfer Management / Admin") },
+        title = { Text(stringResource(R.string.transfer_management_admin)) },
         text = {
             if (eligibleMembers.isEmpty()) {
                 Text(
-                    text = "No other registered members in this mess yet. Ask roommates to join via the Invite Code first.",
+                    text = stringResource(R.string.no_other_registered_members_in_this_mess_yet_ask_roommates_to_join_via_the_invite_code_first),
                     style = MaterialTheme.typography.bodyMedium,
                     color = TextSecondary
                 )
@@ -175,7 +176,7 @@ fun TransferAdminPickerDialog(
                                 Spacer(modifier = Modifier.width(10.dp))
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(member.name, style = MaterialTheme.typography.titleSmall, color = TextPrimary)
-                                    Text("Tap to assign as new Manager", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                                    Text(stringResource(R.string.tap_to_assign_as_new_manager), style = MaterialTheme.typography.bodySmall, color = TextSecondary)
                                 }
                             }
                         }
@@ -185,7 +186,7 @@ fun TransferAdminPickerDialog(
         },
         confirmButton = {},
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Close") }
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.close)) }
         }
     )
 }
@@ -200,16 +201,16 @@ fun TransferAdminConfirmDialog(
         onDismissRequest = onDismiss,
         containerColor = NeutralWhite,
         icon = { Icon(Icons.Default.AdminPanelSettings, contentDescription = null, tint = PrimaryCoral) },
-        title = { Text("Allow Admin Transfer?") },
+        title = { Text(stringResource(R.string.allow_admin_transfer)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    text = "You are transferring full Mess Manager / Admin authority to ${targetMember.name}.",
+                    text = stringResource(R.string.you_are_transferring_full_mess_manager_admin_authority_to, targetMember.name),
                     style = MaterialTheme.typography.bodyMedium,
                     color = TextPrimary
                 )
                 Text(
-                    text = "Once allowed, you will be automatically logged out of the Admin page so you can sign back in via User Login. Your previous month history will remain saved.",
+                    text = stringResource(R.string.once_allowed_you_will_be_automatically_logged_out_of_the_admin_page_so_you_can_sign_back_in_via_user_login_your_previous_month_history_will_remain_saved),
                     style = MaterialTheme.typography.bodySmall,
                     color = TextSecondary
                 )
@@ -221,11 +222,11 @@ fun TransferAdminConfirmDialog(
                 colors = ButtonDefaults.buttonColors(containerColor = PrimaryCoral),
                 modifier = Modifier.testTag("allow_admin_transfer_button")
             ) {
-                Text("Allow & Log Out")
+                Text(stringResource(R.string.allow_log_out))
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
         }
     )
 }
@@ -246,11 +247,11 @@ fun MealRequestDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = NeutralWhite,
-        title = { Text("Meal ON / OFF Request (Abedon)") },
+        title = { Text(stringResource(R.string.meal_on_off_request_abedon)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
-                    text = "Your meal count changes only after the Mess Manager approves your request.",
+                    text = stringResource(R.string.your_meal_count_changes_only_after_the_mess_manager_approves_your_request),
                     style = MaterialTheme.typography.bodySmall,
                     color = TextSecondary
                 )
@@ -266,7 +267,7 @@ fun MealRequestDialog(
                             if (action == MealRequestAction.OFF) PrimaryCoral else OutlineSubtle
                         )
                     ) {
-                        Text("Turn OFF", color = if (action == MealRequestAction.OFF) PrimaryCoral else TextSecondary)
+                        Text(stringResource(R.string.turn_off), color = if (action == MealRequestAction.OFF) PrimaryCoral else TextSecondary)
                     }
                     OutlinedButton(
                         onClick = { action = MealRequestAction.ON },
@@ -276,21 +277,21 @@ fun MealRequestDialog(
                             if (action == MealRequestAction.ON) SuccessEmerald else OutlineSubtle
                         )
                     ) {
-                        Text("Turn ON", color = if (action == MealRequestAction.ON) SuccessEmerald else TextSecondary)
+                        Text(stringResource(R.string.turn_on), color = if (action == MealRequestAction.ON) SuccessEmerald else TextSecondary)
                     }
                 }
                 OutlinedTextField(
                     value = dateStr,
                     onValueChange = { dateStr = it },
-                    label = { Text("Effective Date (YYYY-MM-DD)") },
+                    label = { Text(stringResource(R.string.effective_date_yyyy_mm_dd)) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(
                     value = reason,
                     onValueChange = { reason = it },
-                    label = { Text("Reason / Note (optional)") },
-                    placeholder = { Text("e.g., Going home for weekend") },
+                    label = { Text(stringResource(R.string.reason_note_optional)) },
+                    placeholder = { Text(stringResource(R.string.e_g_going_home_for_weekend)) },
                     minLines = 2,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -308,11 +309,11 @@ fun MealRequestDialog(
                 colors = ButtonDefaults.buttonColors(containerColor = PrimaryCoral),
                 modifier = Modifier.testTag("submit_meal_request_button")
             ) {
-                Text("Submit Request")
+                Text(stringResource(R.string.submit_request))
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
         }
     )
 }
@@ -331,11 +332,11 @@ fun ReviewMonthDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = NeutralWhite,
-        title = { Text("Rate ${Formatters.formatMonthLabel(monthKey)}") },
+        title = { Text(stringResource(R.string.rate, Formatters.formatMonthLabel(monthKey))) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
-                    text = "Share your rating and feedback on food quality and monthly management.",
+                    text = stringResource(R.string.share_your_rating_and_feedback_on_food_quality_and_monthly_management),
                     style = MaterialTheme.typography.bodySmall,
                     color = TextSecondary
                 )
@@ -347,7 +348,7 @@ fun ReviewMonthDialog(
                         IconButton(onClick = { rating = star }) {
                             Icon(
                                 imageVector = if (star <= rating) Icons.Default.Star else Icons.Outlined.StarOutline,
-                                contentDescription = "$star stars",
+                                contentDescription = stringResource(R.string.stars, star),
                                 tint = if (star <= rating) WarningAmber else TextSecondary,
                                 modifier = Modifier.size(32.dp)
                             )
@@ -357,8 +358,8 @@ fun ReviewMonthDialog(
                 OutlinedTextField(
                     value = comment,
                     onValueChange = { comment = it.take(300) },
-                    label = { Text("Your Review") },
-                    placeholder = { Text("Great food and transparent accounts!") },
+                    label = { Text(stringResource(R.string.your_review)) },
+                    placeholder = { Text(stringResource(R.string.great_food_and_transparent_accounts)) },
                     minLines = 3,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -373,11 +374,11 @@ fun ReviewMonthDialog(
                 colors = ButtonDefaults.buttonColors(containerColor = PrimaryCoral),
                 modifier = Modifier.testTag("submit_month_review_button")
             ) {
-                Text("Submit Review")
+                Text(stringResource(R.string.submit_review))
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
         }
     )
 }
@@ -391,14 +392,14 @@ fun AllMonthsHistorySection(
     onSelectMonth: (String) -> Unit,
     onOpenReportDialog: (MonthlySummary) -> Unit
 ) {
-    SectionHeader(title = "All-Months History Archive")
+    SectionHeader(title = stringResource(R.string.all_months_history_archive))
     Spacer(modifier = Modifier.height(10.dp))
 
     if (allSummaries.isEmpty()) {
         EmptyStateCard(
             icon = Icons.Default.History,
-            title = "No Monthly History Yet",
-            description = "Monthly meal counts, expenses, and reports will appear here as months progress."
+            title = stringResource(R.string.no_monthly_history_yet),
+            description = stringResource(R.string.monthly_meal_counts_expenses_and_reports_will_appear_here_as_months_progress)
         )
     } else {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -424,7 +425,7 @@ fun AllMonthsHistorySection(
                                     color = TextPrimary
                                 )
                                 Text(
-                                    text = "Manager: ${summary.managerName}",
+                                    text = stringResource(R.string.manager, summary.managerName),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = TextSecondary
                                 )
@@ -438,7 +439,7 @@ fun AllMonthsHistorySection(
                                     )
                                 }
                                 StatusPill(
-                                    text = "${Formatters.formatRate(summary.mealRate)}/meal",
+                                    text = stringResource(R.string.meal_2, Formatters.formatRate(summary.mealRate)),
                                     containerColor = SecondarySlateSoft,
                                     contentColor = SecondarySlate
                                 )
@@ -470,7 +471,7 @@ fun AllMonthsHistorySection(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text(
-                                        text = "Your History: ${Formatters.formatMealCount(myLedger.totalMeals)} meals • Paid ${Formatters.formatCurrency(myLedger.totalPaid)}",
+                                        text = stringResource(R.string.your_history_meals_paid, Formatters.formatMealCount(myLedger.totalMeals), Formatters.formatCurrency(myLedger.totalPaid)),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = TextPrimary
                                     )
@@ -493,14 +494,14 @@ fun AllMonthsHistorySection(
                             Spacer(modifier = Modifier.height(10.dp))
                             val avg = reviewsForSelectedMonth.map { it.rating }.average()
                             Text(
-                                text = "Member Reviews (${reviewsForSelectedMonth.size}) • Avg ${String.format("%.1f", avg)} ★",
+                                text = stringResource(R.string.member_reviews_avg, reviewsForSelectedMonth.size, String.format("%.1f", avg)),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = WarningAmber
                             )
                             Spacer(modifier = Modifier.height(4.dp))
                             reviewsForSelectedMonth.take(3).forEach { rev ->
                                 Text(
-                                    text = "• ${rev.memberName} (${rev.rating}★): ${rev.comment.ifBlank { "Rated ${rev.rating} stars" }}",
+                                    text = stringResource(R.string.text, rev.memberName, rev.rating, rev.comment.ifBlank { "Rated ${rev.rating} stars" }),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = TextSecondary
                                 )
@@ -516,7 +517,7 @@ fun AllMonthsHistorySection(
                                 onClick = { onOpenReportDialog(summary) },
                                 shape = RoundedCornerShape(10.dp)
                             ) {
-                                Text("View & Export PDF/Text")
+                                Text(stringResource(R.string.view_export_pdf_text))
                             }
                         }
                     }

@@ -33,7 +33,7 @@
     },
     "MessWorkspace": {
       "title": "MessWorkspace",
-      "description": "Shared mess group with active monthly manager, breakfast toggle, and monthly manager rotation map.",
+      "description": "Shared mess group with active monthly manager, invite code, and monthly manager rotation map.",
       "type": "object",
       "properties": {
         "name": { "type": "string" },
@@ -41,13 +41,12 @@
         "activeManagerUid": { "type": "string" },
         "activeManagerName": { "type": "string" },
         "activeMonthKey": { "type": "string" },
-        "breakfastEnabled": { "type": "boolean" },
         "memberUids": { "type": "array" },
         "monthlyManagers": { "type": "object" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
-      "required": ["name", "inviteCode", "activeManagerUid", "activeManagerName", "activeMonthKey", "breakfastEnabled", "memberUids", "monthlyManagers", "createdAt", "updatedAt"]
+      "required": ["name", "inviteCode", "activeManagerUid", "activeManagerName", "activeMonthKey", "memberUids", "monthlyManagers", "createdAt", "updatedAt"]
     },
     "MessMember": {
       "title": "MessMember",
@@ -60,11 +59,12 @@
         "photoData": { "type": "string" },
         "mealActive": { "type": "boolean" },
         "joinedDateStr": { "type": "string" },
+        "inviteCodeUsed": { "type": "string", "description": "Invite code the member entered to join; verified by security rules" },
         "memberUids": { "type": "array" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
-      "required": ["uid", "messId", "name", "photoData", "mealActive", "joinedDateStr", "memberUids", "createdAt", "updatedAt"]
+      "required": ["uid", "messId", "name", "photoData", "mealActive", "joinedDateStr", "inviteCodeUsed", "memberUids", "createdAt", "updatedAt"]
     },
     "DepositEntry": {
       "title": "DepositEntry",
@@ -106,7 +106,7 @@
     },
     "DailyMealEntry": {
       "title": "DailyMealEntry",
-      "description": "Daily meal record supporting 1.0 base per meal, 0.5 half-meal, breakfast flag, and guest meal count.",
+      "description": "Daily meal record with separate regular, guest and half-meal counts (each half meal counts as 0.5).",
       "type": "object",
       "properties": {
         "messId": { "type": "string" },
@@ -116,13 +116,13 @@
         "memberName": { "type": "string" },
         "regularMeals": { "type": "number" },
         "guestMeals": { "type": "number" },
-        "breakfastActive": { "type": "boolean" },
+        "halfMeals": { "type": "number", "description": "Half meals for the day; each counts as 0.5 of a regular meal" },
         "updatedByUid": { "type": "string" },
         "memberUids": { "type": "array" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
-      "required": ["messId", "monthKey", "dateStr", "memberUid", "memberName", "regularMeals", "guestMeals", "breakfastActive", "updatedByUid", "memberUids", "createdAt", "updatedAt"]
+      "required": ["messId", "monthKey", "dateStr", "memberUid", "memberName", "regularMeals", "guestMeals", "halfMeals", "updatedByUid", "memberUids", "createdAt", "updatedAt"]
     },
     "MealRequest": {
       "title": "MealRequest",

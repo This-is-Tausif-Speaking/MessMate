@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -32,7 +33,9 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material.icons.filled.Restaurant
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Timelapse
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -51,12 +54,14 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -90,6 +95,9 @@ import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import com.example.util.Formatters
 import com.example.util.ImageUtils
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import androidx.compose.ui.res.stringResource
 
 @Composable
 fun MemberAvatar(
@@ -98,8 +106,13 @@ fun MemberAvatar(
     size: Dp = 44.dp,
     modifier: Modifier = Modifier
 ) {
-    val decodedBitmap = remember(photoData) {
-        ImageUtils.decodeBase64ToImageBitmap(photoData)
+    val isEmbeddedPhoto = photoData.startsWith(ImageUtils.DATA_URI_PREFIX)
+    val decodedBitmap by produceState<ImageBitmap?>(initialValue = null, isEmbeddedPhoto, photoData) {
+        value = if (isEmbeddedPhoto) {
+            withContext(Dispatchers.Default) { ImageUtils.decodeBase64ToImageBitmapCached(photoData) }
+        } else {
+            null
+        }
     }
     Box(
         modifier = modifier
@@ -113,7 +126,7 @@ fun MemberAvatar(
             decodedBitmap != null -> {
                 Image(
                     bitmap = decodedBitmap,
-                    contentDescription = "$name avatar",
+                    contentDescription = stringResource(R.string.avatar, name),
                     modifier = Modifier.matchParentSize(),
                     contentScale = ContentScale.Crop
                 )
@@ -121,7 +134,7 @@ fun MemberAvatar(
             photoData.startsWith("http") -> {
                 AsyncImage(
                     model = photoData,
-                    contentDescription = "$name avatar",
+                    contentDescription = stringResource(R.string.avatar, name),
                     modifier = Modifier.matchParentSize(),
                     contentScale = ContentScale.Crop
                 )
@@ -245,7 +258,7 @@ fun CurrentMonthBanner(
             )
             Spacer(modifier = Modifier.height(2.dp))
             Text(
-                text = "Manager: $managerName",
+                text = stringResource(R.string.manager, managerName),
                 style = MaterialTheme.typography.labelSmall,
                 color = PrimaryCoral
             )
@@ -360,13 +373,13 @@ fun MonthlyReportPreviewDialog(
                             color = TextPrimary
                         )
                         Text(
-                            text = "$messName • Manager: ${summary.managerName}",
+                            text = stringResource(R.string.manager_2, messName, summary.managerName),
                             style = MaterialTheme.typography.bodySmall,
                             color = TextSecondary
                         )
                     }
                     IconButton(onClick = onDismiss) {
-                        Icon(Icons.Default.Close, contentDescription = "Close report")
+                        Icon(Icons.Default.Close, contentDescription = stringResource(R.string.close_report))
                     }
                 }
 
@@ -415,7 +428,7 @@ fun MonthlyReportPreviewDialog(
                     ) {
                         Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Text Summary")
+                        Text(stringResource(R.string.text_summary))
                     }
                     Button(
                         onClick = onExportPdf,
@@ -428,7 +441,7 @@ fun MonthlyReportPreviewDialog(
                     ) {
                         Icon(Icons.Default.PictureAsPdf, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Export PDF")
+                        Text(stringResource(R.string.export_pdf))
                     }
                 }
             }
@@ -439,42 +452,45 @@ fun MonthlyReportPreviewDialog(
 @Composable
 fun MonthlyReportTablesContent(summary: MonthlySummary) {
     // 1. TABLE 1: MEAL COUNT HISAB
-    ReportTableCard(title = "1. Meal Count Table") {
+    ReportTableCard(title = stringResource(R.string.meal_count_table)) {
         TableHeaderRow(
             listOf(
-                TableCol("Member", 1.5f, TextAlign.Start),
-                TableCol("Reg", 0.7f, TextAlign.End),
-                TableCol("Guest", 0.7f, TextAlign.End),
-                TableCol("Total", 0.8f, TextAlign.End)
+                TableCol(stringResource(R.string.member), 1.4f, TextAlign.Start),
+                TableCol(stringResource(R.string.reg), 0.6f, TextAlign.End),
+                TableCol(stringResource(R.string.guest), 0.6f, TextAlign.End),
+                TableCol(stringResource(R.string.half), 0.6f, TextAlign.End),
+                TableCol(stringResource(R.string.total), 0.8f, TextAlign.End)
             )
         )
         summary.memberLedgers.forEach { ledger ->
             TableDataRow(
                 cells = listOf(
-                    TableCell(ledger.member.name, 1.5f, TextAlign.Start, TextPrimary, FontWeight.Medium),
-                    TableCell(Formatters.formatMealCount(ledger.regularMeals), 0.7f, TextAlign.End, TextSecondary),
-                    TableCell(Formatters.formatMealCount(ledger.guestMeals), 0.7f, TextAlign.End, TextSecondary),
+                    TableCell(ledger.member.name, 1.4f, TextAlign.Start, TextPrimary, FontWeight.Medium),
+                    TableCell(Formatters.formatMealCount(ledger.regularMeals), 0.6f, TextAlign.End, TextSecondary),
+                    TableCell(Formatters.formatMealCount(ledger.guestMeals), 0.6f, TextAlign.End, TextSecondary),
+                    TableCell(Formatters.formatMealCount(ledger.halfMeals), 0.6f, TextAlign.End, TextSecondary),
                     TableCell(Formatters.formatMealCount(ledger.totalMeals), 0.8f, TextAlign.End, SecondarySlate, FontWeight.SemiBold)
                 )
             )
         }
         TableTotalRow(
             cells = listOf(
-                TableCell("Total", 1.5f, TextAlign.Start, TextPrimary, FontWeight.Bold),
-                TableCell(Formatters.formatMealCount(summary.memberLedgers.sumOf { it.regularMeals }), 0.7f, TextAlign.End, TextPrimary, FontWeight.Bold),
-                TableCell(Formatters.formatMealCount(summary.memberLedgers.sumOf { it.guestMeals }), 0.7f, TextAlign.End, TextPrimary, FontWeight.Bold),
+                TableCell(stringResource(R.string.total), 1.4f, TextAlign.Start, TextPrimary, FontWeight.Bold),
+                TableCell(Formatters.formatMealCount(summary.memberLedgers.sumOf { it.regularMeals }), 0.6f, TextAlign.End, TextPrimary, FontWeight.Bold),
+                TableCell(Formatters.formatMealCount(summary.memberLedgers.sumOf { it.guestMeals }), 0.6f, TextAlign.End, TextPrimary, FontWeight.Bold),
+                TableCell(Formatters.formatMealCount(summary.memberLedgers.sumOf { it.halfMeals }), 0.6f, TextAlign.End, TextPrimary, FontWeight.Bold),
                 TableCell(Formatters.formatMealCount(summary.totalMeals), 0.8f, TextAlign.End, PrimaryCoral, FontWeight.Bold)
             )
         )
     }
 
     // 2. TABLE 2: DEPOSIT HISAB
-    ReportTableCard(title = "2. Deposit Table") {
+    ReportTableCard(title = stringResource(R.string.deposit_table)) {
         TableHeaderRow(
             listOf(
-                TableCol("Member", 1.3f, TextAlign.Start),
-                TableCol("Entries / Dates", 1.5f, TextAlign.Start),
-                TableCol("Deposit", 1.0f, TextAlign.End)
+                TableCol(stringResource(R.string.member), 1.3f, TextAlign.Start),
+                TableCol(stringResource(R.string.entries_dates), 1.5f, TextAlign.Start),
+                TableCol(stringResource(R.string.deposit), 1.0f, TextAlign.End)
             )
         )
         summary.memberLedgers.forEach { ledger ->
@@ -497,20 +513,20 @@ fun MonthlyReportTablesContent(summary: MonthlySummary) {
         }
         TableTotalRow(
             cells = listOf(
-                TableCell("Total Deposits", 2.8f, TextAlign.Start, TextPrimary, FontWeight.Bold),
+                TableCell(stringResource(R.string.total_deposits), 2.8f, TextAlign.Start, TextPrimary, FontWeight.Bold),
                 TableCell(Formatters.formatCurrency(summary.totalDeposits), 1.0f, TextAlign.End, SuccessEmerald, FontWeight.Bold)
             )
         )
     }
 
     // 3. TABLE 3: SETTLEMENT TABLE (TOTAL GIVEN, TOTAL KHOROCH & PABE / DIBE)
-    ReportTableCard(title = "3. Settlement Table (Pabe / Dibe)") {
+    ReportTableCard(title = stringResource(R.string.settlement_table_pabe_dibe)) {
         TableHeaderRow(
             listOf(
-                TableCol("Member", 1.2f, TextAlign.Start),
-                TableCol("Given", 0.85f, TextAlign.End),
-                TableCol("Khoroch", 0.9f, TextAlign.End),
-                TableCol("Pabe / Dibe", 1.15f, TextAlign.End)
+                TableCol(stringResource(R.string.member), 1.2f, TextAlign.Start),
+                TableCol(stringResource(R.string.given), 0.85f, TextAlign.End),
+                TableCol(stringResource(R.string.khoroch), 0.9f, TextAlign.End),
+                TableCol(stringResource(R.string.pabe_dibe), 1.15f, TextAlign.End)
             )
         )
         summary.memberLedgers.forEach { ledger ->
@@ -538,7 +554,7 @@ fun MonthlyReportTablesContent(summary: MonthlySummary) {
         val totalCost = summary.memberLedgers.sumOf { it.mealCost }
         TableTotalRow(
             cells = listOf(
-                TableCell("Total", 1.2f, TextAlign.Start, TextPrimary, FontWeight.Bold),
+                TableCell(stringResource(R.string.total), 1.2f, TextAlign.Start, TextPrimary, FontWeight.Bold),
                 TableCell(Formatters.formatCurrency(summary.totalDeposits), 0.85f, TextAlign.End, TextPrimary, FontWeight.Bold),
                 TableCell(Formatters.formatCurrency(totalCost), 0.9f, TextAlign.End, PrimaryCoral, FontWeight.Bold),
                 TableCell(Formatters.formatCurrency(summary.remainingMessBalance), 1.15f, TextAlign.End, SecondarySlate, FontWeight.Bold)
@@ -674,6 +690,10 @@ private fun ReportStatCol(label: String, value: String) {
     }
 }
 
+private const val MAX_REGULAR_MEALS = 20.0
+private const val MAX_GUEST_MEALS = 50.0
+private const val MAX_HALF_MEALS = 50.0
+
 @Composable
 fun DailyMealMemberControlCard(
     ledger: MemberMonthlyLedger,
@@ -681,9 +701,12 @@ fun DailyMealMemberControlCard(
     canEdit: Boolean,
     currentRegular: Double,
     currentGuest: Double,
-    onUpdateMeal: (member: MessMember, regularMeals: Double, guestMeals: Double) -> Unit
+    currentHalf: Double,
+    mealActive: Boolean,
+    onUpdateMeal: (member: MessMember, regularMeals: Double, guestMeals: Double, halfMeals: Double) -> Unit
 ) {
     val member = ledger.member
+    val dayTotal = currentRegular + currentGuest + currentHalf * 0.5
     CleanCard {
         Column(modifier = Modifier.padding(14.dp)) {
             Row(
@@ -692,31 +715,30 @@ fun DailyMealMemberControlCard(
             ) {
                 MemberAvatar(name = member.name, photoData = member.photoData, size = 42.dp)
                 Spacer(modifier = Modifier.width(10.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Text(
-                            text = if (isManagerRow) "${member.name} (Manager)" else member.name,
-                            style = MaterialTheme.typography.titleSmall,
-                            color = TextPrimary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false)
-                        )
-                        StatusPill(
-                            text = if (member.mealActive) "ON" else "OFF",
-                            containerColor = if (member.mealActive) SuccessSoft else DangerSoft,
-                            contentColor = if (member.mealActive) SuccessEmerald else DangerCrimson
-                        )
-                    }
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = if (isManagerRow) "${member.name} (Manager)" else member.name,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = TextPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    StatusPill(
+                        text = if (mealActive) "ON" else "OFF",
+                        containerColor = if (mealActive) SuccessSoft else DangerSoft,
+                        contentColor = if (mealActive) SuccessEmerald else DangerCrimson
+                    )
                 }
                 Spacer(modifier = Modifier.width(8.dp))
                 Column(horizontalAlignment = Alignment.End) {
-                    Text("Meal", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
+                    Text(stringResource(R.string.meal), style = MaterialTheme.typography.labelSmall, color = TextSecondary)
                     Text(
-                        text = Formatters.formatMealCount(currentRegular + currentGuest),
+                        text = Formatters.formatMealCount(dayTotal),
                         fontFamily = JetBrainsMonoFontFamily,
                         fontWeight = FontWeight.Bold,
                         fontSize = 18.sp,
@@ -727,109 +749,69 @@ fun DailyMealMemberControlCard(
 
             if (canEdit) {
                 Spacer(modifier = Modifier.height(12.dp))
-                HorizontalDivider(color = OutlineSubtle)
-                Spacer(modifier = Modifier.height(10.dp))
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = NeutralCanvas,
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text(
-                        text = "Regular",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = TextPrimary,
-                        maxLines = 1,
-                        softWrap = false
-                    )
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
-                    ) {
-                        MealStepButton(
-                            label = "-1",
-                            onClick = {
-                                onUpdateMeal(member, (currentRegular - 1.0).coerceAtLeast(0.0), currentGuest)
-                            }
-                        )
-                        MealStepButton(
-                            label = "-0.5",
-                            onClick = {
-                                onUpdateMeal(member, (currentRegular - 0.5).coerceAtLeast(0.0), currentGuest)
-                            }
-                        )
-                        Text(
-                            text = Formatters.formatMealCount(currentRegular),
-                            fontFamily = JetBrainsMonoFontFamily,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 15.sp,
-                            color = TextPrimary,
-                            maxLines = 1,
-                            softWrap = false,
-                            modifier = Modifier.padding(horizontal = 3.dp)
-                        )
-                        MealStepButton(
-                            label = "+0.5",
-                            isPositive = true,
-                            onClick = {
-                                onUpdateMeal(member, (currentRegular + 0.5).coerceAtMost(20.0), currentGuest)
-                            }
-                        )
-                        MealStepButton(
-                            label = "+1",
-                            isPositive = true,
-                            onClick = {
-                                onUpdateMeal(member, (currentRegular + 1.0).coerceAtMost(20.0), currentGuest)
+                    Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)) {
+                        MealCounterRow(
+                            icon = Icons.Default.Restaurant,
+                            label = stringResource(R.string.regular_meal),
+                            valueText = Formatters.formatMealCount(currentRegular),
+                            accentColor = PrimaryCoral,
+                            canDecrease = currentRegular > 0.0,
+                            canIncrease = currentRegular < MAX_REGULAR_MEALS,
+                            onDecrease = {
+                                onUpdateMeal(member, (currentRegular - 1.0).coerceAtLeast(0.0), currentGuest, currentHalf)
                             },
-                            modifier = Modifier.testTag("add_full_meal_${member.uid}")
+                            onIncrease = {
+                                onUpdateMeal(member, (currentRegular + 1.0).coerceAtMost(MAX_REGULAR_MEALS), currentGuest, currentHalf)
+                            },
+                            increaseTestTag = "add_full_meal_${member.uid}"
+                        )
+                        HorizontalDivider(color = OutlineSubtle)
+                        MealCounterRow(
+                            icon = Icons.Default.Group,
+                            label = stringResource(R.string.guest_meals),
+                            valueText = Formatters.formatMealCount(currentGuest),
+                            accentColor = SecondarySlate,
+                            canDecrease = currentGuest > 0.0,
+                            canIncrease = currentGuest < MAX_GUEST_MEALS,
+                            onDecrease = {
+                                onUpdateMeal(member, currentRegular, (currentGuest - 1.0).coerceAtLeast(0.0), currentHalf)
+                            },
+                            onIncrease = {
+                                onUpdateMeal(member, currentRegular, (currentGuest + 1.0).coerceAtMost(MAX_GUEST_MEALS), currentHalf)
+                            },
+                            increaseTestTag = "add_guest_meal_${member.uid}"
+                        )
+                        HorizontalDivider(color = OutlineSubtle)
+                        MealCounterRow(
+                            icon = Icons.Default.Timelapse,
+                            label = stringResource(R.string.half_meal),
+                            valueText = Formatters.formatMealCount(currentHalf),
+                            accentColor = WarningAmber,
+                            canDecrease = currentHalf > 0.0,
+                            canIncrease = currentHalf < MAX_HALF_MEALS,
+                            onDecrease = {
+                                onUpdateMeal(member, currentRegular, currentGuest, (currentHalf - 1.0).coerceAtLeast(0.0))
+                            },
+                            onIncrease = {
+                                onUpdateMeal(member, currentRegular, currentGuest, (currentHalf + 1.0).coerceAtMost(MAX_HALF_MEALS))
+                            },
+                            increaseTestTag = "add_half_meal_${member.uid}"
                         )
                     }
                 }
-
-                Spacer(modifier = Modifier.height(8.dp))
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Default.Group, contentDescription = null, tint = SecondarySlate, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Guest Meals", style = MaterialTheme.typography.labelLarge, color = SecondarySlate)
-                    }
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        IconButton(
-                            onClick = {
-                                onUpdateMeal(member, currentRegular, (currentGuest - 1.0).coerceAtLeast(0.0))
-                            },
-                            modifier = Modifier.size(48.dp)
-                        ) {
-                            Icon(Icons.Default.Remove, contentDescription = "Decrease guest meal")
-                        }
-                        Text(
-                            text = Formatters.formatMealCount(currentGuest),
-                            fontFamily = JetBrainsMonoFontFamily,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 16.sp,
-                            color = SecondarySlate,
-                            maxLines = 1,
-                            softWrap = false
-                        )
-                        IconButton(
-                            onClick = {
-                                onUpdateMeal(member, currentRegular, (currentGuest + 1.0).coerceAtMost(50.0))
-                            },
-                            modifier = Modifier
-                                .size(48.dp)
-                                .testTag("add_guest_meal_${member.uid}")
-                        ) {
-                            Icon(Icons.Default.Add, contentDescription = "Add guest meal", tint = PrimaryCoral)
-                        }
-                    }
+                if (currentHalf > 0.0) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = stringResource(R.string.each_half_meal_counts_as_0_5_toward_the_daily_total),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = TextSecondary,
+                        modifier = Modifier.padding(horizontal = 4.dp)
+                    )
                 }
             }
         }
@@ -837,32 +819,99 @@ fun DailyMealMemberControlCard(
 }
 
 @Composable
-private fun MealStepButton(
+private fun MealCounterRow(
+    icon: ImageVector,
     label: String,
-    isPositive: Boolean = false,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    valueText: String,
+    accentColor: Color,
+    canDecrease: Boolean,
+    canIncrease: Boolean,
+    onDecrease: () -> Unit,
+    onIncrease: () -> Unit,
+    increaseTestTag: String
 ) {
-    Surface(
-        onClick = onClick,
-        modifier = modifier.height(40.dp),
-        shape = RoundedCornerShape(10.dp),
-        color = if (isPositive) PrimaryCoralSoft else NeutralCanvas,
-        border = BorderStroke(1.dp, if (isPositive) PrimaryCoral else OutlineSubtle)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(
-            modifier = Modifier.padding(horizontal = 9.dp),
-            contentAlignment = Alignment.Center
-        ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = accentColor,
+            modifier = Modifier.size(18.dp)
+        )
+        Spacer(modifier = Modifier.width(10.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelLarge,
+            color = TextPrimary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(
+                onClick = onDecrease,
+                enabled = canDecrease,
+                modifier = Modifier.size(48.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(CircleShape)
+                        .background(NeutralWhite)
+                        .border(1.dp, OutlineSubtle, CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Remove,
+                        contentDescription = stringResource(R.string.decrease, label),
+                        tint = if (canDecrease) SecondarySlate else TextTertiary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
             Text(
-                text = label,
+                text = valueText,
+                modifier = Modifier
+                    .widthIn(min = 34.dp)
+                    .padding(horizontal = 2.dp),
+                textAlign = TextAlign.Center,
                 fontFamily = JetBrainsMonoFontFamily,
-                fontWeight = FontWeight.SemiBold,
-                fontSize = 12.sp,
-                maxLines = 1,
-                softWrap = false,
-                color = if (isPositive) PrimaryCoral else TextPrimary
+                fontWeight = FontWeight.Bold,
+                fontSize = 16.sp,
+                color = TextPrimary,
+                maxLines = 1
             )
+            IconButton(
+                onClick = onIncrease,
+                enabled = canIncrease,
+                modifier = Modifier
+                    .size(48.dp)
+                    .testTag(increaseTestTag)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(CircleShape)
+                        .background(if (canIncrease) PrimaryCoralSoft else NeutralWhite)
+                        .border(
+                            width = 1.dp,
+                            color = if (canIncrease) PrimaryCoral.copy(alpha = 0.45f) else OutlineSubtle,
+                            shape = CircleShape
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Add,
+                        contentDescription = stringResource(R.string.increase, label),
+                        tint = if (canIncrease) PrimaryCoral else TextTertiary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
         }
     }
 }
@@ -883,14 +932,14 @@ fun MonthlyDailyMealMatrixCard(
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         SectionHeader(
-            title = "Monthly Meal Sheet (${days.size} Days)",
+            title = stringResource(R.string.monthly_meal_sheet_days, days.size),
             actionLabel = "Edit Daily Sheet",
             onActionClick = onOpenMealSheet
         )
         CleanCard {
             if (summary.memberLedgers.isEmpty()) {
                 Text(
-                    text = "Members will appear in this monthly sheet table as soon as they join.",
+                    text = stringResource(R.string.members_will_appear_in_this_monthly_sheet_table_as_soon_as_they_join),
                     modifier = Modifier.padding(16.dp),
                     style = MaterialTheme.typography.bodySmall,
                     color = TextSecondary
@@ -909,7 +958,7 @@ fun MonthlyDailyMealMatrixCard(
                                 contentAlignment = Alignment.CenterStart
                             ) {
                                 Text(
-                                    text = "Member",
+                                    text = stringResource(R.string.member),
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.Bold,
                                     color = SecondarySlate,
@@ -945,7 +994,7 @@ fun MonthlyDailyMealMatrixCard(
                                 contentAlignment = Alignment.CenterStart
                             ) {
                                 Text(
-                                    text = "Day Total",
+                                    text = stringResource(R.string.day_total),
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.Bold,
                                     color = SecondarySlate
@@ -1049,7 +1098,7 @@ fun MonthlyDailyMealMatrixCard(
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
-                                    text = "Total",
+                                    text = stringResource(R.string.total),
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.Bold,
                                     color = PrimaryCoral
@@ -1127,7 +1176,7 @@ fun UpdateProfileDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = NeutralWhite,
-        title = { Text("Update Profile") },
+        title = { Text(stringResource(R.string.update_profile)) },
         text = {
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -1155,7 +1204,7 @@ fun UpdateProfileDialog(
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
                                 imageVector = Icons.Default.CameraAlt,
-                                contentDescription = "Change profile photo",
+                                contentDescription = stringResource(R.string.change_profile_photo),
                                 tint = NeutralWhite,
                                 modifier = Modifier.size(16.dp)
                             )
@@ -1171,7 +1220,7 @@ fun UpdateProfileDialog(
                     },
                     modifier = Modifier.testTag("dialog_choose_photo_button")
                 ) {
-                    Text("Change Profile Photo")
+                    Text(stringResource(R.string.change_profile_photo_2))
                 }
 
                 OutlinedTextField(
@@ -1180,7 +1229,7 @@ fun UpdateProfileDialog(
                         name = it
                         errorMsg = null
                     },
-                    label = { Text("Display Name") },
+                    label = { Text(stringResource(R.string.display_name)) },
                     singleLine = true,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1213,12 +1262,12 @@ fun UpdateProfileDialog(
                 if (isBusy) {
                     CircularProgressIndicator(modifier = Modifier.size(18.dp), color = NeutralWhite, strokeWidth = 2.dp)
                 } else {
-                    Text("Save Changes")
+                    Text(stringResource(R.string.save_changes))
                 }
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
         }
     )
 }

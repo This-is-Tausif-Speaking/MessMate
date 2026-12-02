@@ -25,8 +25,6 @@ private val Context.roleDataStore: DataStore<Preferences> by preferencesDataStor
 
 class RolePreferences(private val context: Context) {
     private val keySelectedRole = stringPreferencesKey("selected_login_role")
-    private val keyLastAlertId = stringPreferencesKey("last_notified_alert_id")
-    private val keyLastPublishedMonth = stringPreferencesKey("last_notified_published_month")
 
     val selectedRoleFlow: Flow<LoginRole> = context.roleDataStore.data.map { prefs ->
         LoginRole.fromRaw(prefs[keySelectedRole])
@@ -36,18 +34,26 @@ class RolePreferences(private val context: Context) {
         context.roleDataStore.edit { it[keySelectedRole] = role.name }
     }
 
-    suspend fun getLastNotifiedAlertId(): String =
-        context.roleDataStore.data.first()[keyLastAlertId] ?: ""
+    // Notification bookkeeping is scoped per user + mess so switching accounts on one device
+    // never hides an alert that the other account has not seen yet.
+    private fun lastAlertKey(userId: String, messId: String) =
+        stringPreferencesKey("last_notified_alert_${userId}_$messId")
 
-    suspend fun setLastNotifiedAlertId(id: String) {
-        context.roleDataStore.edit { it[keyLastAlertId] = id }
+    private fun lastPublishedKey(userId: String, messId: String) =
+        stringPreferencesKey("last_notified_published_${userId}_$messId")
+
+    suspend fun getLastNotifiedAlertId(userId: String, messId: String): String =
+        context.roleDataStore.data.first()[lastAlertKey(userId, messId)] ?: ""
+
+    suspend fun setLastNotifiedAlertId(userId: String, messId: String, id: String) {
+        context.roleDataStore.edit { it[lastAlertKey(userId, messId)] = id }
     }
 
-    suspend fun getLastNotifiedPublishedMonth(): String =
-        context.roleDataStore.data.first()[keyLastPublishedMonth] ?: ""
+    suspend fun getLastNotifiedPublishedMonth(userId: String, messId: String): String =
+        context.roleDataStore.data.first()[lastPublishedKey(userId, messId)] ?: ""
 
-    suspend fun setLastNotifiedPublishedMonth(monthKey: String) {
-        context.roleDataStore.edit { it[keyLastPublishedMonth] = monthKey }
+    suspend fun setLastNotifiedPublishedMonth(userId: String, messId: String, monthKey: String) {
+        context.roleDataStore.edit { it[lastPublishedKey(userId, messId)] = monthKey }
     }
 }
 
@@ -93,7 +99,11 @@ abstract class MessCacheDatabase : RoomDatabase() {
                     context.applicationContext,
                     MessCacheDatabase::class.java,
                     "messmate_cache.db"
-                ).build().also { INSTANCE = it }
+                )
+                    // The database only holds a rebuildable cache of month summaries.
+                    .fallbackToDestructiveMigration()
+                    .build()
+                    .also { INSTANCE = it }
             }
         }
     }
@@ -161,6 +171,7 @@ class LocalMonthCache(context: Context) {
                 put("paid", item.paid)
                 put("regularMeals", item.regularMeals)
                 put("guestMeals", item.guestMeals)
+                put("halfMeals", item.halfMeals)
                 put("meals", item.meals)
                 put("cost", item.cost)
                 put("net", item.net)
@@ -177,12 +188,14 @@ class LocalMonthCache(context: Context) {
                 val totalMeals = obj.optDouble("meals", 0.0)
                 val reg = obj.optDouble("regularMeals", -1.0)
                 val guest = obj.optDouble("guestMeals", 0.0)
+                val half = obj.optDouble("halfMeals", 0.0)
                 PublishedMemberSummary(
                     uid = obj.optString("uid", ""),
                     name = obj.optString("name", ""),
                     paid = obj.optDouble("paid", 0.0),
                     regularMeals = if (reg >= 0.0) reg else totalMeals,
                     guestMeals = guest,
+                    halfMeals = half,
                     meals = totalMeals,
                     cost = obj.optDouble("cost", 0.0),
                     net = obj.optDouble("net", 0.0)

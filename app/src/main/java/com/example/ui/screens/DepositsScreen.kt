@@ -73,6 +73,7 @@ import com.example.ui.theme.SuccessSoft
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import com.example.util.Formatters
+import androidx.compose.ui.res.stringResource
 
 @Composable
 fun DepositsScreen(
@@ -84,6 +85,7 @@ fun DepositsScreen(
     val summary = data.activeMonthSummary ?: return
     var showAddDialog by remember { mutableStateOf(false) }
     var expandedMemberUid by remember { mutableStateOf<String?>(null) }
+    var pendingDeleteId by remember { mutableStateOf<String?>(null) }
 
     LazyColumn(
         modifier = Modifier
@@ -102,10 +104,10 @@ fun DepositsScreen(
                     onClick = onOpenMenu,
                     modifier = Modifier.testTag("deposits_menu_button")
                 ) {
-                    Icon(Icons.Default.Menu, contentDescription = "Open menu", tint = SecondarySlate)
+                    Icon(Icons.Default.Menu, contentDescription = stringResource(R.string.open_menu), tint = SecondarySlate)
                 }
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("Deposits & Balances", style = MaterialTheme.typography.headlineSmall, color = TextPrimary)
+                    Text(stringResource(R.string.deposits_balances), style = MaterialTheme.typography.headlineSmall, color = TextPrimary)
                     Text(
                         text = Formatters.formatMonthLabel(data.selectedMonthKey),
                         style = MaterialTheme.typography.bodySmall,
@@ -123,7 +125,7 @@ fun DepositsScreen(
                     ) {
                         Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Add Deposit")
+                        Text(stringResource(R.string.add_deposit))
                     }
                 }
             }
@@ -135,13 +137,13 @@ fun DepositsScreen(
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 MetricCard(
-                    label = "Total Deposited",
+                    label = stringResource(R.string.total_deposited),
                     value = Formatters.formatCurrency(summary.totalDeposits),
                     accentColor = SecondarySlate,
                     modifier = Modifier.weight(1f)
                 )
                 MetricCard(
-                    label = "Remaining Cash",
+                    label = stringResource(R.string.remaining_cash),
                     value = Formatters.formatCurrency(summary.remainingMessBalance),
                     accentColor = if (summary.remainingMessBalance >= 0) SuccessEmerald else DangerCrimson,
                     modifier = Modifier.weight(1f)
@@ -150,7 +152,7 @@ fun DepositsScreen(
         }
 
         item {
-            SectionHeader(title = "Member Deposits")
+            SectionHeader(title = stringResource(R.string.member_deposits))
         }
 
         items(summary.memberLedgers, key = { it.member.uid }) { ledger ->
@@ -172,7 +174,7 @@ fun DepositsScreen(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(ledger.member.name, style = MaterialTheme.typography.titleSmall, color = TextPrimary)
                             Text(
-                                text = "${ledger.deposits.size} deposit entries",
+                                text = stringResource(R.string.deposit_entries, ledger.deposits.size),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = TextSecondary
                             )
@@ -186,7 +188,7 @@ fun DepositsScreen(
                         )
                         Icon(
                             imageVector = if (isExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                            contentDescription = "Toggle deposit history",
+                            contentDescription = stringResource(R.string.toggle_deposit_history),
                             tint = TextSecondary,
                             modifier = Modifier.padding(start = 4.dp)
                         )
@@ -196,14 +198,14 @@ fun DepositsScreen(
                         Column(modifier = Modifier.padding(top = 12.dp)) {
                             HorizontalDivider(color = OutlineSubtle)
                             Spacer(modifier = Modifier.height(8.dp))
-                            Text("Deposit History", style = MaterialTheme.typography.labelMedium, color = TextSecondary)
+                            Text(stringResource(R.string.deposit_history), style = MaterialTheme.typography.labelMedium, color = TextSecondary)
                             Spacer(modifier = Modifier.height(6.dp))
                             if (ledger.deposits.isEmpty()) {
-                                Text("No deposits recorded this month.", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                                Text(stringResource(R.string.no_deposits_recorded_this_month), style = MaterialTheme.typography.bodySmall, color = TextSecondary)
                             } else {
                                 ledger.deposits.forEach { d ->
                                     Text(
-                                        text = "• Deposit ${Formatters.formatCurrency(d.amount)} on ${Formatters.formatShortDay(d.dateStr)}${if (!d.note.isNullOrBlank()) " (${d.note})" else ""}",
+                                        text = stringResource(R.string.deposit_on, Formatters.formatCurrency(d.amount), Formatters.formatShortDay(d.dateStr), if (!d.note.isNullOrBlank()) " (${d.note})" else ""),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = SuccessEmerald
                                     )
@@ -216,15 +218,15 @@ fun DepositsScreen(
         }
 
         item {
-            SectionHeader(title = "All Deposit Entries (${data.activeMonthDeposits.size})")
+            SectionHeader(title = stringResource(R.string.all_deposit_entries, data.activeMonthDeposits.size))
         }
 
         if (data.activeMonthDeposits.isEmpty()) {
             item {
                 EmptyStateCard(
                     icon = Icons.Default.AccountBalanceWallet,
-                    title = "No Deposits Recorded",
-                    description = "Tap Add Deposit to log member funds for ${Formatters.formatMonthLabel(data.selectedMonthKey)}."
+                    title = stringResource(R.string.no_deposits_recorded),
+                    description = stringResource(R.string.tap_add_deposit_to_log_member_funds_for, Formatters.formatMonthLabel(data.selectedMonthKey))
                 )
             }
         } else {
@@ -239,7 +241,7 @@ fun DepositsScreen(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(dep.memberName, style = MaterialTheme.typography.titleSmall, color = TextPrimary)
                             Text(
-                                text = "${Formatters.formatShortDay(dep.dateStr)}${if (!dep.note.isNullOrBlank()) " • ${dep.note}" else ""}",
+                                text = stringResource(R.string.text_6, Formatters.formatShortDay(dep.dateStr), if (!dep.note.isNullOrBlank()) " • ${dep.note}" else ""),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = TextSecondary
                             )
@@ -252,14 +254,48 @@ fun DepositsScreen(
                             color = SuccessEmerald
                         )
                         if (data.isAuthorizedManager) {
-                            IconButton(onClick = { onDeleteDeposit(dep.id) }) {
-                                Icon(Icons.Default.DeleteOutline, contentDescription = "Delete deposit", tint = TextSecondary)
+                            IconButton(
+                                onClick = { pendingDeleteId = dep.id },
+                                modifier = Modifier.testTag("delete_deposit_${dep.id}")
+                            ) {
+                                Icon(Icons.Default.DeleteOutline, contentDescription = stringResource(R.string.delete_deposit), tint = TextSecondary)
                             }
                         }
                     }
                 }
             }
         }
+    }
+
+    val pendingDeposit = data.activeMonthDeposits.firstOrNull { it.id == pendingDeleteId }
+    if (pendingDeposit != null) {
+        AlertDialog(
+            onDismissRequest = { pendingDeleteId = null },
+            containerColor = NeutralWhite,
+            title = { Text(stringResource(R.string.delete_deposit_2)) },
+            text = {
+                Text(
+                    text = stringResource(R.string.deposited_by, Formatters.formatCurrency(pendingDeposit.amount)) +
+                        "${pendingDeposit.memberName} on ${Formatters.formatShortDay(pendingDeposit.dateStr)} " +
+                        "will be removed and the live meal rate recalculated. This cannot be undone."
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onDeleteDeposit(pendingDeposit.id)
+                        pendingDeleteId = null
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = DangerCrimson),
+                    modifier = Modifier.testTag("confirm_delete_deposit_button")
+                ) {
+                    Text(stringResource(R.string.delete))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDeleteId = null }) { Text(stringResource(R.string.cancel)) }
+            }
+        )
     }
 
     if (showAddDialog && data.members.isNotEmpty()) {
@@ -290,10 +326,10 @@ private fun AddDepositDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = NeutralWhite,
-        title = { Text("Record Member Deposit") },
+        title = { Text(stringResource(R.string.record_member_deposit)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Select Member", style = MaterialTheme.typography.labelMedium, color = TextSecondary)
+                Text(stringResource(R.string.select_member), style = MaterialTheme.typography.labelMedium, color = TextSecondary)
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(members, key = { it.uid }) { m ->
                         val selected = m.uid == selectedMember.uid
@@ -315,7 +351,7 @@ private fun AddDepositDialog(
                 OutlinedTextField(
                     value = amountStr,
                     onValueChange = { amountStr = it },
-                    label = { Text("Deposit Amount (৳)") },
+                    label = { Text(stringResource(R.string.deposit_amount)) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     singleLine = true,
                     modifier = Modifier
@@ -325,14 +361,14 @@ private fun AddDepositDialog(
                 OutlinedTextField(
                     value = dateStr,
                     onValueChange = { dateStr = it },
-                    label = { Text("Date (YYYY-MM-DD)") },
+                    label = { Text(stringResource(R.string.date_yyyy_mm_dd)) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(
                     value = note,
                     onValueChange = { note = it },
-                    label = { Text("Note (optional)") },
+                    label = { Text(stringResource(R.string.note_optional)) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -350,11 +386,11 @@ private fun AddDepositDialog(
                 colors = ButtonDefaults.buttonColors(containerColor = PrimaryCoral),
                 modifier = Modifier.testTag("confirm_add_deposit_button")
             ) {
-                Text("Save Deposit")
+                Text(stringResource(R.string.save_deposit))
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
         }
     )
 }

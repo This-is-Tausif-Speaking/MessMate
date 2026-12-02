@@ -5,6 +5,7 @@ import java.util.Calendar
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlin.math.roundToLong
 
 object Formatters {
     fun currentMonthKey(): String {
@@ -98,4 +99,32 @@ object Formatters {
     }
 
     fun formatRate(rate: Double): String = String.format(Locale.US, "৳%.2f", rate)
+
+    /** Rounds a money amount to 2 decimal places (paisa). */
+    fun round2(value: Double): Double = (value * 100.0).roundToLong() / 100.0
+
+    /** True only for real calendar dates in YYYY-MM-DD form (rejects e.g. 2026-02-31). */
+    fun isValidDateStr(dateStr: String): Boolean {
+        if (!dateStr.matches(Regex("^[0-9]{4}-[0-9]{2}-[0-9]{2}$"))) return false
+        return try {
+            val sdf = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { isLenient = false }
+            sdf.parse(dateStr) != null
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    /** True when [dateStr] is a valid date that falls inside [monthKey] (YYYY-MM). */
+    fun isDateInMonth(dateStr: String, monthKey: String): Boolean =
+        isValidDateStr(dateStr) && dateStr.startsWith("$monthKey-")
+
+    /** Keeps only digits plus at most one decimal point with up to 2 fraction digits. */
+    fun sanitizeAmountInput(raw: String): String {
+        val filtered = raw.filter { it.isDigit() || it == '.' }
+        val firstDot = filtered.indexOf('.')
+        if (firstDot < 0) return filtered.take(7)
+        val whole = filtered.substring(0, firstDot).take(7)
+        val fraction = filtered.substring(firstDot + 1).filter { it.isDigit() }.take(2)
+        return "$whole.$fraction"
+    }
 }

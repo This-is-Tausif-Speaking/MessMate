@@ -10,11 +10,15 @@ import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
+import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.snapshots
 import java.net.HttpURLConnection
 import java.net.URL
+import java.security.SecureRandom
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.emitAll
@@ -241,11 +245,11 @@ class MessRepository(
         val cleanManagerName = managerName.trim().take(60)
         if (cleanMessName.length < 2) return Result.failure(IllegalArgumentException("Mess name must be at least 2 characters."))
         val messId = "mess_${System.currentTimeMillis()}_${(1000..9999).random()}"
-        val code = generateInviteCode()
         val monthKey = Formatters.currentMonthKey()
         val today = Formatters.currentDateStr()
 
         return try {
+            val code = generateUniqueInviteCode()
             val batch = db.batch()
             val inviteRef = db.collection("inviteCodes").document(code)
             val messRef = db.collection("messes").document(messId)
@@ -273,7 +277,6 @@ class MessRepository(
                     "activeManagerUid" to uid,
                     "activeManagerName" to cleanManagerName,
                     "activeMonthKey" to monthKey,
-                    "breakfastEnabled" to true,
                     "memberUids" to listOf(uid),
                     "monthlyManagers" to mapOf(monthKey to cleanManagerName),
                     "createdAt" to FieldValue.serverTimestamp(),
@@ -287,9 +290,10 @@ class MessRepository(
                     "uid" to uid,
                     "messId" to messId,
                     "name" to cleanManagerName,
-                    "photoData" to photoData,
+                    "photoData" to photoData.take(120000),
                     "mealActive" to true,
                     "joinedDateStr" to today,
+                    "inviteCodeUsed" to code,
                     "memberUids" to listOf(uid),
                     "createdAt" to FieldValue.serverTimestamp(),
                     "updatedAt" to FieldValue.serverTimestamp()
@@ -351,6 +355,9 @@ class MessRepository(
             val memberRef = messRef.collection("members").document(uid)
             val userRef = db.collection("users").document(uid)
 
+            // "memberUids" on sub-collection docs is kept only so older app versions can still
+            // read new records. Security rules no longer rely on it (membership comes from the
+            // mess document), so it can be dropped once old clients are retired.
             val initialMemberUids = listOf(invite.activeManagerUid, uid).distinct()
             batch.set(
                 memberRef,
@@ -358,9 +365,11 @@ class MessRepository(
                     "uid" to uid,
                     "messId" to messId,
                     "name" to memberName.trim().take(60),
-                    "photoData" to photoData,
+                    "photoData" to photoData.take(120000),
                     "mealActive" to true,
                     "joinedDateStr" to today,
+                    // Security rules verify this code really belongs to the mess being joined.
+                    "inviteCodeUsed" to code,
                     "memberUids" to initialMemberUids,
                     "createdAt" to FieldValue.serverTimestamp(),
                     "updatedAt" to FieldValue.serverTimestamp()
@@ -384,6 +393,17 @@ class MessRepository(
             Result.success(messId)
         } catch (e: CancellationException) {
             throw e
+        } catch (e: FirebaseFirestoreException) {
+            handleFirestoreError(e, OperationType.WRITE, "inviteCodes/$code")
+            if (e.code == FirebaseFirestoreException.Code.PERMISSION_DENIED) {
+                Result.failure(
+                    IllegalStateException(
+                        "This invite code could not be used. If your app is out of date, update MessMate and try again."
+                    )
+                )
+            } else {
+                Result.failure(e)
+            }
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.WRITE, "inviteCodes/$code")
             Result.failure(e)
@@ -392,43 +412,46 @@ class MessRepository(
 
     // --- SCOPED SUBCOLLECTION OBSERVATION ---
 
-    fun observeMembers(messId: String): Flow<List<MessMember>> = observeScopedSubcollection(
+    fun observeMembers(messId: String): Flow<List<MessMember>> = observeSubcollection(
         messId = messId,
         subcollection = "members",
         clazz = MessMember::class.java
     )
 
-    fun observeDeposits(messId: String): Flow<List<DepositEntry>> = observeScopedSubcollection(
+    fun observeDeposits(messId: String, monthKey: String): Flow<List<DepositEntry>> = observeSubcollection(
         messId = messId,
         subcollection = "deposits",
-        clazz = DepositEntry::class.java
+        clazz = DepositEntry::class.java,
+        monthKey = monthKey
     )
 
-    fun observeShopping(messId: String): Flow<List<ShoppingEntry>> = observeScopedSubcollection(
+    fun observeShopping(messId: String, monthKey: String): Flow<List<ShoppingEntry>> = observeSubcollection(
         messId = messId,
         subcollection = "shopping",
-        clazz = ShoppingEntry::class.java
+        clazz = ShoppingEntry::class.java,
+        monthKey = monthKey
     )
 
-    fun observeMeals(messId: String): Flow<List<DailyMealEntry>> = observeScopedSubcollection(
+    fun observeMeals(messId: String, monthKey: String): Flow<List<DailyMealEntry>> = observeSubcollection(
         messId = messId,
         subcollection = "meals",
-        clazz = DailyMealEntry::class.java
+        clazz = DailyMealEntry::class.java,
+        monthKey = monthKey
     )
 
-    fun observeMealRequests(messId: String): Flow<List<MealRequest>> = observeScopedSubcollection(
+    fun observeMealRequests(messId: String): Flow<List<MealRequest>> = observeSubcollection(
         messId = messId,
         subcollection = "mealRequests",
         clazz = MealRequest::class.java
     )
 
-    fun observeAlerts(messId: String): Flow<List<BalanceAlert>> = observeScopedSubcollection(
+    fun observeAlerts(messId: String): Flow<List<BalanceAlert>> = observeSubcollection(
         messId = messId,
         subcollection = "alerts",
         clazz = BalanceAlert::class.java
     )
 
-    fun observeMonthReports(messId: String): Flow<List<PublishedMonthReport>> = observeScopedSubcollection(
+    fun observeMonthReports(messId: String): Flow<List<PublishedMonthReport>> = observeSubcollection(
         messId = messId,
         subcollection = "monthReports",
         clazz = PublishedMonthReport::class.java
@@ -441,7 +464,6 @@ class MessRepository(
             db.collection("messes").document(messId)
                 .collection("monthReports").document(monthKey)
                 .collection("reviews")
-                .whereArrayContains("memberUids", uid)
                 .snapshots()
                 .map { snap -> snap.toObjects(MonthReview::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) }
                 .catch { error ->
@@ -467,6 +489,7 @@ class MessRepository(
                 paid = it.totalPaid,
                 regularMeals = it.regularMeals,
                 guestMeals = it.guestMeals,
+                halfMeals = it.halfMeals,
                 meals = it.totalMeals,
                 cost = it.mealCost,
                 net = it.netBalance
@@ -486,17 +509,24 @@ class MessRepository(
         )
     }
 
-    private fun <T : Any> observeScopedSubcollection(
+    /**
+     * Reads every record of one month. Read access is granted by mess membership (see
+     * firestore.rules), so no extra per-document filter is needed.
+     */
+    private fun <T : Any> observeSubcollection(
         messId: String,
         subcollection: String,
-        clazz: Class<T>
+        clazz: Class<T>,
+        monthKey: String? = null
     ): Flow<List<T>> = flow {
         val uid = requireUserId()
         val path = "messes/$messId/$subcollection"
+        var query: Query = db.collection("messes").document(messId).collection(subcollection)
+        if (!monthKey.isNullOrBlank()) {
+            query = query.whereEqualTo("monthKey", monthKey)
+        }
         emitAll(
-            db.collection("messes").document(messId).collection(subcollection)
-                .whereArrayContains("memberUids", uid)
-                .snapshots()
+            query.snapshots()
                 .map { snapshot ->
                     snapshot.toObjects(clazz, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
                 }
@@ -507,66 +537,30 @@ class MessRepository(
         )
     }
 
-    // Keep all subcollection documents readable by newly joined members
-    suspend fun syncMemberUidsAcrossMess(mess: MessWorkspace) {
-        val uid = auth.currentUser?.uid ?: return
-        if (mess.activeManagerUid != uid) return
-        val expectedUids = mess.memberUids
-        val messRef = db.collection("messes").document(mess.id)
-        try {
-            val collectionsWithUpdatedAt = listOf("members", "deposits", "shopping", "meals", "mealRequests", "monthReports")
-            collectionsWithUpdatedAt.forEach { col ->
-                val docs = messRef.collection(col)
-                    .whereArrayContains("memberUids", uid)
-                    .get().await().documents
-                docs.forEach { doc ->
-                    val current = (doc.get("memberUids") as? List<*>)?.filterIsInstance<String>() ?: emptyList()
-                    if (!current.containsAll(expectedUids)) {
-                        doc.reference.update(
-                            mapOf(
-                                "memberUids" to expectedUids,
-                                "updatedAt" to FieldValue.serverTimestamp()
-                            )
-                        ).await()
-                    }
-                }
+    /** One-shot read of a month that is not currently observed live (used for history). */
+    suspend fun fetchMonthRecords(messId: String, monthKey: String): MonthRecords {
+        requireUserId()
+        val messRef = db.collection("messes").document(messId)
+        return coroutineScope {
+            val deposits = async {
+                messRef.collection("deposits").whereEqualTo("monthKey", monthKey).get().await()
             }
-            val alertDocs = messRef.collection("alerts")
-                .whereArrayContains("memberUids", uid)
-                .get().await().documents
-            alertDocs.forEach { doc ->
-                val current = (doc.get("memberUids") as? List<*>)?.filterIsInstance<String>() ?: emptyList()
-                if (!current.containsAll(expectedUids)) {
-                    doc.reference.update(mapOf("memberUids" to expectedUids)).await()
-                }
+            val shopping = async {
+                messRef.collection("shopping").whereEqualTo("monthKey", monthKey).get().await()
             }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.UPDATE, "messes/${mess.id}/sync")
+            val meals = async {
+                messRef.collection("meals").whereEqualTo("monthKey", monthKey).get().await()
+            }
+            MonthRecords(
+                monthKey = monthKey,
+                deposits = deposits.await().toObjects(DepositEntry::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE),
+                shopping = shopping.await().toObjects(ShoppingEntry::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE),
+                meals = meals.await().toObjects(DailyMealEntry::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+            )
         }
     }
 
     // --- MANAGER CONTROLS ---
-
-    suspend fun toggleBreakfast(messId: String, enabled: Boolean): Result<Unit> {
-        val path = "messes/$messId"
-        return try {
-            requireUserId()
-            db.collection("messes").document(messId).update(
-                mapOf(
-                    "breakfastEnabled" to enabled,
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-            ).await()
-            Result.success(Unit)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.UPDATE, path)
-            Result.failure(e)
-        }
-    }
 
     suspend fun setActiveMonth(mess: MessWorkspace, monthKey: String): Result<Unit> {
         val path = "messes/${mess.id}"
@@ -641,14 +635,16 @@ class MessRepository(
         val path = "messes/$messId/deposits"
         return try {
             val uid = requireUserId()
-            require(amount > 0.0 && amount <= 1_000_000.0) { "Amount must be between 1 and 1,000,000." }
+            require(amount > 0.0 && amount <= 1_000_000.0) { "Amount must be greater than 0 and at most 1,000,000." }
+            require(Formatters.isDateInMonth(dateStr, monthKey)) { "Date must be a real day inside the selected month." }
+            val cleanAmount = Formatters.round2(amount)
             val docRef = db.collection("messes").document(messId).collection("deposits").document()
             val payload = mapOf(
                 "messId" to messId,
                 "monthKey" to monthKey,
                 "memberUid" to member.uid,
                 "memberName" to member.name,
-                "amount" to amount,
+                "amount" to cleanAmount,
                 "dateStr" to dateStr,
                 "note" to note.trim().take(200).ifBlank { null },
                 "recordedByUid" to uid,
@@ -694,14 +690,16 @@ class MessRepository(
             val uid = requireUserId()
             val cleanTitle = title.trim().take(160)
             require(cleanTitle.isNotEmpty()) { "Shopping item description is required." }
-            require(amount > 0.0 && amount <= 1_000_000.0) { "Amount must be between 1 and 1,000,000." }
+            require(amount > 0.0 && amount <= 1_000_000.0) { "Amount must be greater than 0 and at most 1,000,000." }
+            require(Formatters.isDateInMonth(dateStr, monthKey)) { "Date must be a real day inside the selected month." }
+            val cleanAmount = Formatters.round2(amount)
             val docRef = db.collection("messes").document(messId).collection("shopping").document()
             docRef.set(
                 mapOf(
                     "messId" to messId,
                     "monthKey" to monthKey,
                     "title" to cleanTitle,
-                    "amount" to amount,
+                    "amount" to cleanAmount,
                     "buyerUid" to buyer.uid,
                     "buyerName" to buyer.name,
                     "dateStr" to dateStr,
@@ -743,15 +741,17 @@ class MessRepository(
         member: MessMember,
         regularMeals: Double,
         guestMeals: Double,
-        breakfastActive: Boolean,
+        halfMeals: Double,
         memberUids: List<String>
     ): Result<Unit> {
         val mealId = "${monthKey}_${dateStr}_${member.uid}"
         val path = "messes/$messId/meals/$mealId"
         return try {
             val uid = requireUserId()
+            require(Formatters.isDateInMonth(dateStr, monthKey)) { "Date must be a real day inside the selected month." }
             val clampedRegular = regularMeals.coerceIn(0.0, 20.0)
             val clampedGuest = guestMeals.coerceIn(0.0, 50.0)
+            val clampedHalf = halfMeals.coerceIn(0.0, 50.0)
             val docRef = db.collection("messes").document(messId).collection("meals").document(mealId)
             val existing = docRef.get().await()
             if (existing.exists()) {
@@ -759,7 +759,7 @@ class MessRepository(
                     mapOf(
                         "regularMeals" to clampedRegular,
                         "guestMeals" to clampedGuest,
-                        "breakfastActive" to breakfastActive,
+                        "halfMeals" to clampedHalf,
                         "memberName" to member.name,
                         "updatedByUid" to uid,
                         "memberUids" to memberUids,
@@ -776,7 +776,7 @@ class MessRepository(
                         "memberName" to member.name,
                         "regularMeals" to clampedRegular,
                         "guestMeals" to clampedGuest,
-                        "breakfastActive" to breakfastActive,
+                        "halfMeals" to clampedHalf,
                         "updatedByUid" to uid,
                         "memberUids" to memberUids,
                         "createdAt" to FieldValue.serverTimestamp(),
@@ -807,6 +807,7 @@ class MessRepository(
         val path = "messes/$messId/mealRequests"
         return try {
             val uid = requireUserId()
+            require(Formatters.isValidDateStr(effectiveDateStr)) { "Enter a real effective date (YYYY-MM-DD)." }
             val docRef = db.collection("messes").document(messId).collection("mealRequests").document()
             val payload = mapOf(
                 "messId" to messId,
@@ -858,14 +859,19 @@ class MessRepository(
 
             if (approve) {
                 val turnOn = request.actionEnum == MealRequestAction.ON
-                val memberRef = messRef.collection("members").document(request.requesterUid)
-                batch.update(
-                    memberRef,
-                    mapOf(
-                        "mealActive" to turnOn,
-                        "updatedAt" to FieldValue.serverTimestamp()
+                // The stored flag is the member's status *right now*. A request that only takes
+                // effect in the future must not flip it early; the app derives the status for any
+                // given day from the approved requests' effective dates.
+                if (request.effectiveDateStr.isBlank() || request.effectiveDateStr <= Formatters.currentDateStr()) {
+                    val memberRef = messRef.collection("members").document(request.requesterUid)
+                    batch.update(
+                        memberRef,
+                        mapOf(
+                            "mealActive" to turnOn,
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
                     )
-                )
+                }
             }
             batch.commit().await()
             Result.success(Unit)
@@ -901,7 +907,7 @@ class MessRepository(
                         "monthKey" to monthKey,
                         "title" to cleanTitle,
                         "message" to cleanMessage,
-                        "remainingBalance" to remainingBalance,
+                        "remainingBalance" to Formatters.round2(remainingBalance),
                         "sentByUid" to uid,
                         "sentByName" to senderName,
                         "memberUids" to memberUids,
@@ -934,6 +940,7 @@ class MessRepository(
                     "paid" to it.totalPaid,
                     "regularMeals" to it.regularMeals,
                     "guestMeals" to it.guestMeals,
+                    "halfMeals" to it.halfMeals,
                     "meals" to it.totalMeals,
                     "cost" to it.mealCost,
                     "net" to it.netBalance
@@ -1028,9 +1035,19 @@ class MessRepository(
         }
     }
 
+    private suspend fun generateUniqueInviteCode(): String {
+        repeat(8) {
+            val candidate = generateInviteCode()
+            val taken = db.collection("inviteCodes").document(candidate).get().await().exists()
+            if (!taken) return candidate
+        }
+        return generateInviteCode()
+    }
+
     private fun generateInviteCode(): String {
         val chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
-        return (1..6).map { chars.random() }.joinToString("")
+        val random = SecureRandom()
+        return (1..6).map { chars[random.nextInt(chars.length)] }.joinToString("")
     }
 
     private fun logStreamErrorIfActive(

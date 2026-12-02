@@ -20,7 +20,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CalendarMonth
-import androidx.compose.material.icons.filled.FreeBreakfast
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Restaurant
 import androidx.compose.material3.DatePicker
@@ -31,8 +30,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDatePickerState
@@ -41,6 +38,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -70,12 +68,12 @@ import com.example.ui.theme.SuccessEmerald
 import com.example.ui.theme.SuccessSoft
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
-import com.example.ui.theme.WarningAmber
 import com.example.util.Formatters
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
 import java.util.TimeZone
+import androidx.compose.ui.res.stringResource
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -83,20 +81,20 @@ fun MealSheetScreen(
     data: MessDashboardData,
     onOpenMenu: () -> Unit,
     onSelectDate: (String) -> Unit,
-    onToggleBreakfast: (Boolean) -> Unit,
-    onUpdateMeal: (dateStr: String, member: MessMember, regularMeals: Double, guestMeals: Double) -> Unit
+    onUpdateMeal: (dateStr: String, member: MessMember, regularMeals: Double, guestMeals: Double, halfMeals: Double) -> Unit
 ) {
     val mess = data.mess ?: return
     val summary = data.activeMonthSummary ?: return
 
     if (!data.isAuthorizedManager) {
-        // USER VIEW: Personal Monthly Meal Sheet ONLY (no date picker, no breakfast control, no other members)
+        // USER VIEW: Personal Monthly Meal Sheet ONLY (no date picker, no other members)
         val myLedger = summary.memberLedgers.firstOrNull { it.member.uid == data.currentUserId }
         val myDailyMeals = myLedger?.dailyMeals.orEmpty()
         val myTotalMeals = myLedger?.totalMeals ?: 0.0
         val myRegMeals = myLedger?.regularMeals ?: 0.0
         val myGuestMeals = myLedger?.guestMeals ?: 0.0
-        val myMealActive = data.currentMember?.mealActive ?: true
+        val myHalfMeals = myLedger?.halfMeals ?: 0.0
+        val myMealActive = data.currentMemberMealActive
         val myName = data.currentMember?.name ?: data.userProfile?.displayName ?: "Member"
         val myPhoto = data.currentMember?.photoData ?: data.userProfile?.photoData.orEmpty()
 
@@ -116,11 +114,11 @@ fun MealSheetScreen(
                         onClick = onOpenMenu,
                         modifier = Modifier.testTag("meal_sheet_menu_button")
                     ) {
-                        Icon(Icons.Default.Menu, contentDescription = "Open menu", tint = SecondarySlate)
+                        Icon(Icons.Default.Menu, contentDescription = stringResource(R.string.open_menu), tint = SecondarySlate)
                     }
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "My Monthly Meal Sheet",
+                            text = stringResource(R.string.my_monthly_meal_sheet),
                             style = MaterialTheme.typography.headlineSmall,
                             color = TextPrimary
                         )
@@ -164,6 +162,7 @@ fun MealSheetScreen(
                             MealSummaryChip("Total Meals", Formatters.formatMealCount(myTotalMeals), PrimaryCoral)
                             MealSummaryChip("Regular", Formatters.formatMealCount(myRegMeals), SecondarySlate)
                             MealSummaryChip("Guest", Formatters.formatMealCount(myGuestMeals), SuccessEmerald)
+                            MealSummaryChip("Half", Formatters.formatMealCount(myHalfMeals), SecondarySlate)
                         }
                     }
                 }
@@ -173,15 +172,15 @@ fun MealSheetScreen(
                 item {
                     EmptyStateCard(
                         icon = Icons.Default.Restaurant,
-                        title = "No Meals Recorded Yet",
-                        description = "Your daily meal entries for ${Formatters.formatMonthLabel(data.selectedMonthKey)} will appear here."
+                        title = stringResource(R.string.no_meals_recorded_yet),
+                        description = stringResource(R.string.your_daily_meal_entries_for_will_appear_here, Formatters.formatMonthLabel(data.selectedMonthKey))
                     )
                 }
             } else {
                 item {
                     CleanCard {
                         Column(modifier = Modifier.padding(16.dp)) {
-                            Text("My Daily Breakdown", style = MaterialTheme.typography.titleMedium, color = TextPrimary)
+                            Text(stringResource(R.string.my_daily_breakdown), style = MaterialTheme.typography.titleMedium, color = TextPrimary)
                             Spacer(modifier = Modifier.height(10.dp))
                             myDailyMeals.forEachIndexed { idx, entry ->
                                 Row(
@@ -191,20 +190,22 @@ fun MealSheetScreen(
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Column {
+                                    Column(modifier = Modifier.weight(1f)) {
                                         Text(
                                             text = Formatters.formatShortDay(entry.dateStr),
                                             style = MaterialTheme.typography.titleSmall,
                                             color = TextPrimary
                                         )
                                         Text(
-                                            text = "Regular: ${Formatters.formatMealCount(entry.regularMeals)} • Guest: ${Formatters.formatMealCount(entry.guestMeals)}",
+                                            text = stringResource(R.string.regular, Formatters.formatMealCount(entry.regularMeals)) +
+                                                "Guest: ${Formatters.formatMealCount(entry.guestMeals)} • " +
+                                                "Half: ${Formatters.formatMealCount(entry.halfMeals)}",
                                             style = MaterialTheme.typography.bodySmall,
                                             color = TextSecondary
                                         )
                                     }
                                     Text(
-                                        text = "${Formatters.formatMealCount(entry.totalDayMeals)} meal",
+                                        text = stringResource(R.string.meal_5, Formatters.formatMealCount(entry.totalDayMeals)),
                                         fontFamily = JetBrainsMonoFontFamily,
                                         fontWeight = FontWeight.SemiBold,
                                         color = SecondarySlate
@@ -222,7 +223,7 @@ fun MealSheetScreen(
         return
     }
 
-    // MANAGER VIEW: Auto-scrolling date strip + Live Calendar picker + Breakfast status (no Auto-Count) + editable member cards
+    // MANAGER VIEW: Auto-scrolling date strip + calendar picker + editable member cards
     val days = remember(data.selectedMonthKey) { Formatters.daysInMonth(data.selectedMonthKey) }
     val dateListState = rememberLazyListState()
     LaunchedEffect(data.selectedDateStr, days) {
@@ -232,9 +233,9 @@ fun MealSheetScreen(
         }
     }
 
-    var showCalendarPicker by remember { mutableStateOf(false) }
+    var showCalendarPicker by rememberSaveable { mutableStateOf(false) }
     val dayEntries = data.activeMonthMeals.filter { it.dateStr == data.selectedDateStr }
-    val todayTotalMeals = dayEntries.sumOf { it.totalDayMeals }
+    val selectedDayTotalMeals = dayEntries.sumOf { it.totalDayMeals }
 
     LazyColumn(
         modifier = Modifier
@@ -252,16 +253,16 @@ fun MealSheetScreen(
                     onClick = onOpenMenu,
                     modifier = Modifier.testTag("meal_sheet_menu_button")
                 ) {
-                    Icon(Icons.Default.Menu, contentDescription = "Open menu", tint = SecondarySlate)
+                    Icon(Icons.Default.Menu, contentDescription = stringResource(R.string.open_menu), tint = SecondarySlate)
                 }
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Daily Meal Sheet",
+                        text = stringResource(R.string.daily_meal_sheet),
                         style = MaterialTheme.typography.headlineSmall,
                         color = TextPrimary
                     )
                     Text(
-                        text = "${Formatters.formatMonthLabel(data.selectedMonthKey)} • Selected: ${Formatters.formatShortDay(data.selectedDateStr)}",
+                        text = stringResource(R.string.selected, Formatters.formatMonthLabel(data.selectedMonthKey), Formatters.formatShortDay(data.selectedDateStr)),
                         style = MaterialTheme.typography.bodySmall,
                         color = PrimaryCoral
                     )
@@ -279,12 +280,12 @@ fun MealSheetScreen(
                     ) {
                         Icon(
                             imageVector = Icons.Default.CalendarMonth,
-                            contentDescription = "Open live calendar",
+                            contentDescription = stringResource(R.string.open_live_calendar),
                             tint = PrimaryCoral
                         )
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(
-                            text = "Calendar",
+                            text = stringResource(R.string.calendar),
                             style = MaterialTheme.typography.labelMedium,
                             color = SecondarySlate
                         )
@@ -333,46 +334,29 @@ fun MealSheetScreen(
             }
         }
 
-        // Mess Breakfast Status (No Auto-Count option)
+        // Day + month summary. The first chip tracks whichever day is picked above and refreshes
+        // as soon as a member row below is changed.
         item {
             CleanCard {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                            Icon(Icons.Default.FreeBreakfast, contentDescription = null, tint = WarningAmber)
-                            Spacer(modifier = Modifier.width(10.dp))
-                            Column {
-                                Text("Mess Breakfast Status", style = MaterialTheme.typography.titleSmall, color = TextPrimary)
-                                Text(
-                                    text = if (mess.breakfastEnabled) {
-                                        "Breakfast is ON (available in daily meal counts)"
-                                    } else {
-                                        "Breakfast is currently OFF"
-                                    },
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = TextSecondary
-                                )
-                            }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Default.Restaurant, contentDescription = null, tint = PrimaryCoral)
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(stringResource(R.string.meal_summary), style = MaterialTheme.typography.titleSmall, color = TextPrimary)
+                            Text(
+                                text = stringResource(R.string.text_4, Formatters.formatMonthLabel(data.selectedMonthKey), Formatters.formatShortDay(data.selectedDateStr)),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = TextSecondary
+                            )
                         }
-                        Switch(
-                            checked = mess.breakfastEnabled,
-                            onCheckedChange = onToggleBreakfast,
-                            modifier = Modifier.testTag("breakfast_toggle_switch"),
-                            colors = SwitchDefaults.colors(checkedThumbColor = NeutralWhite, checkedTrackColor = PrimaryCoral)
-                        )
                     }
-
                     HorizontalDivider(color = OutlineSubtle)
-
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        MealSummaryChip("Today's Meal Count", Formatters.formatMealCount(todayTotalMeals), PrimaryCoral)
+                        MealSummaryChip("Today's Meal Count", Formatters.formatMealCount(selectedDayTotalMeals), PrimaryCoral)
                         MealSummaryChip("Total Meal Count", Formatters.formatMealCount(summary.totalMeals), SecondarySlate)
                         MealSummaryChip("Meal Rate", Formatters.formatRate(summary.mealRate), SuccessEmerald)
                     }
@@ -384,8 +368,8 @@ fun MealSheetScreen(
             item {
                 EmptyStateCard(
                     icon = Icons.Default.Restaurant,
-                    title = "No Members Yet",
-                    description = "Members who join with your Invite Code will appear here for daily meal counting."
+                    title = stringResource(R.string.no_members_yet),
+                    description = stringResource(R.string.members_who_join_with_your_invite_code_will_appear_here_for_daily_meal_counting)
                 )
             }
         } else {
@@ -394,7 +378,9 @@ fun MealSheetScreen(
                 val entry = dayEntries.firstOrNull { it.memberUid == member.uid }
                 val currentRegular = entry?.regularMeals ?: 0.0
                 val currentGuest = entry?.guestMeals ?: 0.0
+                val currentHalf = entry?.halfMeals ?: 0.0
                 val isMgr = member.uid == mess.activeManagerUid
+                val mealActive = data.memberMealActiveOnSelectedDate[member.uid] ?: member.mealActive
 
                 DailyMealMemberControlCard(
                     ledger = ledger,
@@ -402,8 +388,10 @@ fun MealSheetScreen(
                     canEdit = true,
                     currentRegular = currentRegular,
                     currentGuest = currentGuest,
-                    onUpdateMeal = { targetMember, reg, guest ->
-                        onUpdateMeal(data.selectedDateStr, targetMember, reg, guest)
+                    currentHalf = currentHalf,
+                    mealActive = mealActive,
+                    onUpdateMeal = { targetMember, reg, guest, half ->
+                        onUpdateMeal(data.selectedDateStr, targetMember, reg, guest, half)
                     }
                 )
             }
@@ -442,12 +430,12 @@ fun MealSheetScreen(
                         showCalendarPicker = false
                     }
                 ) {
-                    Text("Select", color = PrimaryCoral)
+                    Text(stringResource(R.string.select), color = PrimaryCoral)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showCalendarPicker = false }) {
-                    Text("Cancel")
+                    Text(stringResource(R.string.cancel))
                 }
             }
         ) {
