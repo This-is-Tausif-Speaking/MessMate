@@ -52,6 +52,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.BuildConfig
+import com.example.R
 import com.example.ui.MessDashboardData
 import com.example.ui.components.CleanCard
 import com.example.ui.components.MemberAvatar

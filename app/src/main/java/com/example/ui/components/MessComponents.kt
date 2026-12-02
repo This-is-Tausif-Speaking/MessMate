@@ -75,6 +75,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
+import com.example.R
 import com.example.data.DailyMealEntry
 import com.example.data.MemberMonthlyLedger
 import com.example.data.MessMember
@@ -93,6 +94,8 @@ import com.example.ui.theme.SuccessEmerald
 import com.example.ui.theme.SuccessSoft
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
+import com.example.ui.theme.TextTertiary
+import com.example.ui.theme.WarningAmber
 import com.example.util.Formatters
 import com.example.util.ImageUtils
 import kotlinx.coroutines.Dispatchers
@@ -122,10 +125,11 @@ fun MemberAvatar(
             .border(1.dp, OutlineSubtle, CircleShape),
         contentAlignment = Alignment.Center
     ) {
+        val bitmap = decodedBitmap
         when {
-            decodedBitmap != null -> {
+            bitmap != null -> {
                 Image(
-                    bitmap = decodedBitmap,
+                    bitmap = bitmap,
                     contentDescription = stringResource(R.string.avatar, name),
                     modifier = Modifier.matchParentSize(),
                     contentScale = ContentScale.Crop
