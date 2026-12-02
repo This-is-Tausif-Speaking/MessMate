@@ -23,12 +23,14 @@ import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.TableChart
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -40,6 +42,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.R
 import com.example.data.MonthlySummary
 import com.example.ui.MessDashboardData
 import com.example.ui.components.CleanCard
@@ -58,10 +61,13 @@ import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import com.example.util.Formatters
 import com.example.util.ReportExporter
+import androidx.compose.ui.res.stringResource
 
 @Composable
 fun HistoryScreen(
     data: MessDashboardData,
+    isLoadingHistory: Boolean,
+    onLoadEarlierMonths: () -> Unit,
     onOpenMenu: () -> Unit,
     onBackToDashboard: () -> Unit,
     onShowMessage: (String) -> Unit
@@ -69,6 +75,11 @@ fun HistoryScreen(
     val context = LocalContext.current
     val messName = data.mess?.name ?: "MessMate"
     var selectedSummaryForTables by remember { mutableStateOf<MonthlySummary?>(null) }
+
+    // Only the selected month is kept on a live listener, so pull earlier months once on open.
+    LaunchedEffect(data.mess?.id) {
+        onLoadEarlierMonths()
+    }
 
     LazyColumn(
         modifier = Modifier
@@ -86,16 +97,16 @@ fun HistoryScreen(
                     onClick = onOpenMenu,
                     modifier = Modifier.testTag("history_menu_button")
                 ) {
-                    Icon(Icons.Default.Menu, contentDescription = "Open menu", tint = SecondarySlate)
+                    Icon(Icons.Default.Menu, contentDescription = stringResource(R.string.open_menu), tint = SecondarySlate)
                 }
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Monthly History",
+                        text = stringResource(R.string.monthly_history),
                         style = MaterialTheme.typography.headlineSmall,
                         color = TextPrimary
                     )
                     Text(
-                        text = "Summary & 3-table breakdown for every month",
+                        text = stringResource(R.string.summary_3_table_breakdown_for_every_month),
                         style = MaterialTheme.typography.bodySmall,
                         color = TextSecondary
                     )
@@ -104,7 +115,7 @@ fun HistoryScreen(
                     onClick = onBackToDashboard,
                     modifier = Modifier.testTag("history_back_button")
                 ) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back to Dashboard", tint = SecondarySlate)
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.back_to_dashboard), tint = SecondarySlate)
                 }
             }
         }
@@ -113,8 +124,8 @@ fun HistoryScreen(
             item {
                 EmptyStateCard(
                     icon = Icons.Default.History,
-                    title = "No Monthly History Yet",
-                    description = "Monthly meal counts, deposits, shopping costs, and settlements will appear here."
+                    title = stringResource(R.string.no_monthly_history_yet),
+                    description = stringResource(R.string.monthly_meal_counts_deposits_shopping_costs_and_settlements_will_appear_here)
                 )
             }
         } else {
@@ -139,7 +150,7 @@ fun HistoryScreen(
                                     color = TextPrimary
                                 )
                                 Text(
-                                    text = "Manager: ${summary.managerName}",
+                                    text = stringResource(R.string.manager, summary.managerName),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = PrimaryCoral
                                 )
@@ -153,7 +164,7 @@ fun HistoryScreen(
                                     )
                                 }
                                 StatusPill(
-                                    text = "${Formatters.formatRate(summary.mealRate)}/meal",
+                                    text = stringResource(R.string.meal_2, Formatters.formatRate(summary.mealRate)),
                                     containerColor = SecondarySlateSoft,
                                     contentColor = SecondarySlate
                                 )
@@ -186,7 +197,7 @@ fun HistoryScreen(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text(
-                                        text = "You: ${Formatters.formatMealCount(myLedger.totalMeals)} meals • Given ${Formatters.formatCurrency(myLedger.totalPaid)} • Khoroch ${Formatters.formatCurrency(myLedger.mealCost)}",
+                                        text = stringResource(R.string.you_meals_given_khoroch, Formatters.formatMealCount(myLedger.totalMeals), Formatters.formatCurrency(myLedger.totalPaid), Formatters.formatCurrency(myLedger.mealCost)),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = TextPrimary,
                                         modifier = Modifier.weight(1f)
@@ -219,9 +230,31 @@ fun HistoryScreen(
                         ) {
                             Icon(Icons.Default.TableChart, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text("View 3-Table Report & Export")
+                            Text(stringResource(R.string.view_3_table_report_export))
                         }
                     }
+                }
+            }
+        }
+
+        if (isLoadingHistory) {
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp),
+                        strokeWidth = 2.dp,
+                        color = PrimaryCoral
+                    )
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Text(
+                        text = stringResource(R.string.loading_earlier_months),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSecondary
+                    )
                 }
             }
         }

@@ -14,11 +14,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.width
@@ -65,6 +65,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -119,18 +120,20 @@ import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.launch
+import androidx.compose.ui.res.stringResource
+import androidx.annotation.StringRes
 
 enum class MessTab(
-    val label: String,
+    @StringRes val labelRes: Int,
     val selectedIcon: ImageVector,
     val unselectedIcon: ImageVector,
     val testTag: String
 ) {
-    DASHBOARD("Dashboard", Icons.Filled.Dashboard, Icons.Outlined.Dashboard, "nav_dashboard"),
-    MEAL_SHEET("Meal Sheet", Icons.Filled.Restaurant, Icons.Outlined.Restaurant, "nav_meal_sheet"),
-    DEPOSITS("Deposits", Icons.Filled.AccountBalanceWallet, Icons.Outlined.AccountBalanceWallet, "nav_deposits"),
-    SHOPPING("Shopping", Icons.Filled.ShoppingBag, Icons.Outlined.ShoppingBag, "nav_shopping"),
-    SETTINGS("Settings", Icons.Filled.Settings, Icons.Outlined.Settings, "nav_settings")
+    DASHBOARD(R.string.dashboard, Icons.Filled.Dashboard, Icons.Outlined.Dashboard, "nav_dashboard"),
+    MEAL_SHEET(R.string.meal_sheet, Icons.Filled.Restaurant, Icons.Outlined.Restaurant, "nav_meal_sheet"),
+    DEPOSITS(R.string.deposits, Icons.Filled.AccountBalanceWallet, Icons.Outlined.AccountBalanceWallet, "nav_deposits"),
+    SHOPPING(R.string.shopping, Icons.Filled.ShoppingBag, Icons.Outlined.ShoppingBag, "nav_shopping"),
+    SETTINGS(R.string.settings, Icons.Filled.Settings, Icons.Outlined.Settings, "nav_settings")
 }
 
 enum class MessDestination {
@@ -248,6 +251,7 @@ private fun MessMateAuthenticatedShell(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val isBusy by viewModel.isBusy.collectAsStateWithLifecycle()
     val isCheckingUpdates by viewModel.isCheckingUpdates.collectAsStateWithLifecycle()
+    val isLoadingHistory by viewModel.isLoadingHistory.collectAsStateWithLifecycle()
     val snackbarMsg by viewModel.snackbarMessage.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
 
@@ -274,10 +278,11 @@ private fun MessMateAuthenticatedShell(
                 notificationPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
             }
         }
+        val messId = ready.mess?.id ?: return@LaunchedEffect
         val latestAlert = ready.alerts.firstOrNull()
         if (latestAlert != null && latestAlert.sentByUid != currentUserId) {
-            if (rolePrefs.getLastNotifiedAlertId() != latestAlert.id) {
-                rolePrefs.setLastNotifiedAlertId(latestAlert.id)
+            if (rolePrefs.getLastNotifiedAlertId(currentUserId, messId) != latestAlert.id) {
+                rolePrefs.setLastNotifiedAlertId(currentUserId, messId, latestAlert.id)
                 NotificationHelper.showNotification(
                     context = context,
                     notificationId = latestAlert.id.hashCode(),
@@ -288,13 +293,17 @@ private fun MessMateAuthenticatedShell(
         }
         val latestPublished = ready.activeMonthSummary?.publishedReport
         if (latestPublished != null && !ready.isAuthorizedManager) {
-            if (rolePrefs.getLastNotifiedPublishedMonth() != latestPublished.monthKey) {
-                rolePrefs.setLastNotifiedPublishedMonth(latestPublished.monthKey)
+            if (rolePrefs.getLastNotifiedPublishedMonth(currentUserId, messId) != latestPublished.monthKey) {
+                rolePrefs.setLastNotifiedPublishedMonth(currentUserId, messId, latestPublished.monthKey)
                 NotificationHelper.showNotification(
                     context = context,
                     notificationId = latestPublished.monthKey.hashCode(),
-                    title = "Monthly Report Published",
-                    body = "${Formatters.formatMonthLabel(latestPublished.monthKey)} meal report is now live! Rate: ${Formatters.formatRate(latestPublished.mealRate)}."
+                    title = context.getString(R.string.monthly_report_published),
+                    body = context.getString(
+                        R.string.monthly_report_published_body,
+                        Formatters.formatMonthLabel(latestPublished.monthKey),
+                        Formatters.formatRate(latestPublished.mealRate)
+                    )
                 )
             }
         }
@@ -309,6 +318,9 @@ private fun MessMateAuthenticatedShell(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
+                // The outer Scaffold already applies the safe-drawing insets. Mark them as
+                // consumed so nested bars, rails and the drawer do not add them a second time.
+                .consumeWindowInsets(innerPadding)
         ) {
             when (val state = uiState) {
                 is MessUiState.Loading -> {
@@ -328,11 +340,11 @@ private fun MessMateAuthenticatedShell(
                                 modifier = Modifier.padding(20.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally
                             ) {
-                                Text("Unable to Load Mess", style = MaterialTheme.typography.titleLarge, color = TextPrimary)
+                                Text(stringResource(R.string.unable_to_load_mess), style = MaterialTheme.typography.titleLarge, color = TextPrimary)
                                 Spacer(modifier = Modifier.height(8.dp))
                                 Text(state.message, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
                                 Spacer(modifier = Modifier.height(16.dp))
-                                OutlinedButton(onClick = onSignOut) { Text("Sign Out") }
+                                OutlinedButton(onClick = onSignOut) { Text(stringResource(R.string.sign_out)) }
                             }
                         }
                     }
@@ -373,6 +385,7 @@ private fun MessMateAuthenticatedShell(
                                 data = data,
                                 isBusy = isBusy,
                                 isCheckingUpdates = isCheckingUpdates,
+                                isLoadingHistory = isLoadingHistory,
                                 viewModel = viewModel,
                                 onSignOut = onSignOut
                             )
@@ -389,10 +402,11 @@ private fun MessWorkspaceShell(
     data: MessDashboardData,
     isBusy: Boolean,
     isCheckingUpdates: Boolean,
+    isLoadingHistory: Boolean,
     viewModel: MessViewModel,
     onSignOut: () -> Unit
 ) {
-    var activeDestination by remember { mutableStateOf(MessDestination.DASHBOARD) }
+    var activeDestination by rememberSaveable { mutableStateOf(MessDestination.DASHBOARD) }
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     val drawerScope = rememberCoroutineScope()
 
@@ -462,14 +476,14 @@ private fun MessWorkspaceShell(
                 Spacer(modifier = Modifier.height(8.dp))
 
                 DrawerNavItem(
-                    label = "Dashboard",
+                    label = stringResource(R.string.dashboard),
                     icon = if (activeDestination == MessDestination.DASHBOARD) Icons.Filled.Dashboard else Icons.Outlined.Dashboard,
                     selected = activeDestination == MessDestination.DASHBOARD,
                     onClick = { navigateTo(MessDestination.DASHBOARD) },
                     testTag = "drawer_dashboard_item"
                 )
                 DrawerNavItem(
-                    label = "Meal Sheet",
+                    label = stringResource(R.string.meal_sheet),
                     icon = if (activeDestination == MessDestination.MEAL_SHEET) Icons.Filled.Restaurant else Icons.Outlined.Restaurant,
                     selected = activeDestination == MessDestination.MEAL_SHEET,
                     onClick = { navigateTo(MessDestination.MEAL_SHEET) },
@@ -477,14 +491,14 @@ private fun MessWorkspaceShell(
                 )
                 if (data.isAuthorizedManager) {
                     DrawerNavItem(
-                        label = "Deposits",
+                        label = stringResource(R.string.deposits),
                         icon = if (activeDestination == MessDestination.DEPOSITS) Icons.Filled.AccountBalanceWallet else Icons.Outlined.AccountBalanceWallet,
                         selected = activeDestination == MessDestination.DEPOSITS,
                         onClick = { navigateTo(MessDestination.DEPOSITS) },
                         testTag = "drawer_deposits_item"
                     )
                     DrawerNavItem(
-                        label = "Shopping",
+                        label = stringResource(R.string.shopping),
                         icon = if (activeDestination == MessDestination.SHOPPING) Icons.Filled.ShoppingBag else Icons.Outlined.ShoppingBag,
                         selected = activeDestination == MessDestination.SHOPPING,
                         onClick = { navigateTo(MessDestination.SHOPPING) },
@@ -492,14 +506,14 @@ private fun MessWorkspaceShell(
                     )
                 }
                 DrawerNavItem(
-                    label = "Monthly History",
+                    label = stringResource(R.string.monthly_history),
                     icon = if (activeDestination == MessDestination.HISTORY) Icons.Filled.History else Icons.Outlined.History,
                     selected = activeDestination == MessDestination.HISTORY,
                     onClick = { navigateTo(MessDestination.HISTORY) },
                     testTag = "menu_history_item"
                 )
                 DrawerNavItem(
-                    label = "Settings",
+                    label = stringResource(R.string.settings),
                     icon = if (activeDestination == MessDestination.SETTINGS) Icons.Filled.Settings else Icons.Outlined.Settings,
                     selected = activeDestination == MessDestination.SETTINGS,
                     onClick = { navigateTo(MessDestination.SETTINGS) },
@@ -509,13 +523,13 @@ private fun MessWorkspaceShell(
                 Spacer(modifier = Modifier.weight(1f))
                 HorizontalDivider(color = OutlineSubtle)
                 NavigationDrawerItem(
-                    label = { Text("Sign Out") },
+                    label = { Text(stringResource(R.string.sign_out)) },
                     selected = false,
                     onClick = {
                         drawerScope.launch { drawerState.close() }
                         onSignOut()
                     },
-                    icon = { Icon(Icons.Default.Logout, contentDescription = "Sign out") },
+                    icon = { Icon(Icons.Default.Logout, contentDescription = stringResource(R.string.sign_out_2)) },
                     modifier = Modifier
                         .padding(horizontal = 12.dp, vertical = 10.dp)
                         .testTag("drawer_sign_out_item"),
@@ -546,10 +560,10 @@ private fun MessWorkspaceShell(
                                 icon = {
                                     Icon(
                                         imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
-                                        contentDescription = tab.label
+                                        contentDescription = stringResource(tab.labelRes)
                                     )
                                 },
-                                label = { Text(tab.label) },
+                                label = { Text(stringResource(tab.labelRes)) },
                                 colors = NavigationRailItemDefaults.colors(
                                     selectedIconColor = PrimaryCoral,
                                     selectedTextColor = PrimaryCoral,
@@ -566,10 +580,10 @@ private fun MessWorkspaceShell(
                             icon = {
                                 Icon(
                                     imageVector = if (activeDestination == MessDestination.HISTORY) Icons.Filled.History else Icons.Outlined.History,
-                                    contentDescription = "Monthly History"
+                                    contentDescription = stringResource(R.string.monthly_history)
                                 )
                             },
-                            label = { Text("History") },
+                            label = { Text(stringResource(R.string.history)) },
                             colors = NavigationRailItemDefaults.colors(
                                 selectedIconColor = PrimaryCoral,
                                 selectedTextColor = PrimaryCoral,
@@ -592,6 +606,7 @@ private fun MessWorkspaceShell(
                                 data = data,
                                 isBusy = isBusy,
                                 isCheckingUpdates = isCheckingUpdates,
+                                isLoadingHistory = isLoadingHistory,
                                 viewModel = viewModel,
                                 onOpenMenu = openMenu,
                                 onNavigateTo = { activeDestination = it },
@@ -605,10 +620,7 @@ private fun MessWorkspaceShell(
                     containerColor = NeutralCanvas,
                     contentWindowInsets = WindowInsets(0, 0, 0, 0),
                     bottomBar = {
-                        NavigationBar(
-                            containerColor = NeutralWhite,
-                            modifier = Modifier.navigationBarsPadding()
-                        ) {
+                        NavigationBar(containerColor = NeutralWhite) {
                             visibleTabs.forEach { tab ->
                                 val dest = tab.toDestination()
                                 val selected = activeDestination == dest
@@ -618,10 +630,10 @@ private fun MessWorkspaceShell(
                                     icon = {
                                         Icon(
                                             imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
-                                            contentDescription = tab.label
+                                            contentDescription = stringResource(tab.labelRes)
                                         )
                                     },
-                                    label = { Text(tab.label) },
+                                    label = { Text(stringResource(tab.labelRes)) },
                                     colors = NavigationBarItemDefaults.colors(
                                         selectedIconColor = PrimaryCoral,
                                         selectedTextColor = PrimaryCoral,
@@ -645,6 +657,7 @@ private fun MessWorkspaceShell(
                             data = data,
                             isBusy = isBusy,
                             isCheckingUpdates = isCheckingUpdates,
+                            isLoadingHistory = isLoadingHistory,
                             viewModel = viewModel,
                             onOpenMenu = openMenu,
                             onNavigateTo = { activeDestination = it },
@@ -697,6 +710,7 @@ private fun DestinationContent(
     data: MessDashboardData,
     isBusy: Boolean,
     isCheckingUpdates: Boolean,
+    isLoadingHistory: Boolean,
     viewModel: MessViewModel,
     onOpenMenu: () -> Unit,
     onNavigateTo: (MessDestination) -> Unit,
@@ -723,9 +737,8 @@ private fun DestinationContent(
             data = data,
             onOpenMenu = onOpenMenu,
             onSelectDate = { viewModel.selectDate(it) },
-            onToggleBreakfast = { viewModel.toggleBreakfast(it) },
-            onUpdateMeal = { date, member, reg, guest ->
-                viewModel.updateDailyMeal(date, member, reg, guest)
+            onUpdateMeal = { date, member, reg, guest, half ->
+                viewModel.updateDailyMeal(date, member, reg, guest, half)
             }
         )
         MessDestination.DEPOSITS -> DepositsScreen(
@@ -746,6 +759,8 @@ private fun DestinationContent(
         )
         MessDestination.HISTORY -> HistoryScreen(
             data = data,
+            isLoadingHistory = isLoadingHistory,
+            onLoadEarlierMonths = { viewModel.loadEarlierMonths() },
             onOpenMenu = onOpenMenu,
             onBackToDashboard = { onNavigateTo(MessDestination.DASHBOARD) },
             onShowMessage = { viewModel.showMessage(it) }
