@@ -150,6 +150,7 @@ fun DashboardScreen(
                             containerColor = if (data.isAuthorizedManager) SecondarySlateSoft else PrimaryCoralSoft,
                             contentColor = if (data.isAuthorizedManager) SecondarySlate else PrimaryCoral
                         )
+                        val inviteCopiedMessage = stringResource(R.string.invite_code_copied, mess.inviteCode)
                         Surface(
                             shape = RoundedCornerShape(50),
                             color = NeutralWhite,
@@ -157,7 +158,7 @@ fun DashboardScreen(
                             onClick = {
                                 val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                                 cm.setPrimaryClip(ClipData.newPlainText("Invite Code", mess.inviteCode))
-                                onShowMessage("Invite code ${mess.inviteCode} copied!")
+                                onShowMessage(inviteCopiedMessage)
                             }
                         ) {
                             Row(
@@ -433,7 +434,7 @@ fun DashboardScreen(
             val myLedger = summary.memberLedgers.firstOrNull { it.member.uid == data.currentUserId }
             val myPaid = myLedger?.totalPaid ?: 0.0
             val myMeals = myLedger?.totalMeals ?: 0.0
-            val myMealActive = data.currentMember?.mealActive ?: true
+            val myMealActive = data.currentMemberMealActive
 
             item {
                 UserHeroPersonalCard(
@@ -464,7 +465,7 @@ fun DashboardScreen(
                                 )
                             }
                             StatusPill(
-                                text = if (myMealActive) "Meals ON" else "Meals OFF",
+                                text = stringResource(if (myMealActive) R.string.meals_on else R.string.meals_off),
                                 containerColor = if (myMealActive) SuccessSoft else DangerSoft,
                                 contentColor = if (myMealActive) SuccessEmerald else DangerCrimson
                             )
@@ -480,11 +481,10 @@ fun DashboardScreen(
                             colors = ButtonDefaults.buttonColors(containerColor = PrimaryCoral)
                         ) {
                             Text(
-                                text = if (myMealActive) {
-                                    "Request Meal OFF / ON (Abedon)"
-                                } else {
-                                    "Request Meal ON / OFF (Abedon)"
-                                }
+                                text = stringResource(
+                                    if (myMealActive) R.string.request_meal_off_on_abedon
+                                    else R.string.request_meal_on_off_abedon
+                                )
                             )
                         }
 
@@ -752,7 +752,7 @@ fun DashboardScreen(
 
     if (showMealRequestDialog) {
         MealRequestDialog(
-            currentlyActive = data.currentMember?.mealActive ?: true,
+            currentlyActive = data.currentMemberMealActive,
             defaultDateStr = data.selectedDateStr,
             onDismiss = { showMealRequestDialog = false },
             onSubmit = onSubmitMealRequest
@@ -773,6 +773,7 @@ fun DashboardScreen(
     }
 
     reportDialogSummary?.let { repSummary ->
+        val pdfFailedMessage = stringResource(R.string.failed_to_generate_pdf_report)
         MonthlyReportPreviewDialog(
             messName = mess.name,
             summary = repSummary,
@@ -780,7 +781,7 @@ fun DashboardScreen(
             onExportPdf = {
                 val res = ReportExporter.exportAndSharePdf(context, mess.name, repSummary)
                 if (res.isFailure) {
-                    onShowMessage("Failed to generate PDF report")
+                    onShowMessage(pdfFailedMessage)
                 }
             },
             onShareText = {

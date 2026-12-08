@@ -77,7 +77,7 @@ declares no keys.
 | Suite | Command |
 | --- | --- |
 | JVM unit tests | `gradle testDebugUnitTest` |
-| Firestore rules | `npm ci` then `npm run test:rules` (needs the Firebase CLI and Java 21; it starts the emulator on port 8085) |
+| Firestore rules | `npm ci` then `npm run test:rules` (needs Java 21 for the emulator on port 8085; the Firebase CLI is fetched automatically via `npx firebase-tools`) |
 | Instrumented tests | `gradle connectedDebugAndroidTest` with a device or emulator |
 
 The rules tests cover the default-deny posture, profile isolation, invite-code lookup, manager
@@ -86,14 +86,17 @@ and rejection of joins that do not carry the mess's invite code.
 
 ## CI
 
-`.github/workflows/build-apk.yml` runs three independent jobs on every push:
+`.github/workflows/build-apk.yml` runs on every push (with concurrency cancellation per ref):
 
 - **Firestore rules tests** – emulator + `firestore.test.js`.
-- **Unit tests & lint** – `testDebugUnitTest` and `lintDebug`. Lint is configured with
-  `abortOnError = false`; its findings are summarised in the job summary and uploaded as an
-  artifact.
-- **Build Debug APK** – builds `app-debug.apk` and publishes it to the `latest-apk` GitHub
-  release together with `version.json`, which the in-app update check reads.
+- **Unit tests & lint** – `testDebugUnitTest`, `lintDebug` and a full `assembleRelease`
+  compile (signed with a throwaway key) so R8/ProGuard rule drift is caught even though CI
+  ships debug APKs. Lint is configured with `abortOnError = false`; its findings are
+  summarised in the job summary and uploaded as an artifact.
+- **Build Debug APK** – runs only after both test jobs pass, then builds `app-debug.apk` and
+  publishes it to the `latest-apk` GitHub release together with `version.json`, which the
+  in-app update check reads. Each job declares its own `permissions` block (only this job
+  gets `contents: write`).
 
 ## Release builds
 
@@ -109,6 +112,12 @@ KEY_PASSWORD=...                           # key alias: upload
 ```
 
 `gradle assembleRelease` then produces `app/build/outputs/apk/release/app-release.apk`.
+
+The in-app update check polls `https://github.com/<owner>/MessMate-Releases/...` and
+`https://github.com/<owner>/MessMate/...`, where `<owner>` defaults to
+`This-is-Tausif-Speaking`. Forks or renamed repos should pass
+`-PreleasesOwner=<github-owner>` (or set `releasesOwner` in `gradle.properties`) so the app
+polls its own releases instead of upstream's.
 
 CI still ships the **debug** APK on purpose: the registered debug keystore's SHA-1 is the one
 listed in `google-services.json` for Google sign-in, and existing installs are signed with it.

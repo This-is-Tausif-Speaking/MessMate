@@ -24,6 +24,7 @@ import com.example.data.RolePreferences
 import com.example.data.ShoppingEntry
 import com.example.data.TransactionItem
 import com.example.data.UserProfile
+import com.example.data.userFacingMessage
 import com.example.util.Formatters
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
@@ -282,14 +283,14 @@ class MessViewModel(
         auxFlow
     ) { role, profileRes, bundleRes, aux ->
         if (profileRes.isFailure) {
-            return@combine MessUiState.Error(profileRes.exceptionOrNull()?.message ?: "Failed to load profile")
+            return@combine MessUiState.Error(userFacingMessage(profileRes.exceptionOrNull(), "Failed to load profile"))
         }
         if (bundleRes.isFailure) {
-            return@combine MessUiState.Error(bundleRes.exceptionOrNull()?.message ?: "Failed to load mess data")
+            return@combine MessUiState.Error(userFacingMessage(bundleRes.exceptionOrNull(), "Failed to load mess data"))
         }
         val monthLoadError = aux.monthError
         if (monthLoadError != null) {
-            return@combine MessUiState.Error(monthLoadError.message ?: "Failed to load month data")
+            return@combine MessUiState.Error(userFacingMessage(monthLoadError, "Failed to load month data"))
         }
         val profile = profileRes.getOrNull()
         val bundle = bundleRes.getOrNull()
@@ -606,10 +607,18 @@ class MessViewModel(
                 if (notifyUser) {
                     val best = (uiState.value as? MessUiState.Ready)?.data?.appUpdateInfo ?: remote
                     val installedCode = BuildConfig.VERSION_CODE.toLong()
-                    if (best != null && best.latestVersionCode > installedCode && best.updateUrl.startsWith("https://")) {
-                        _snackbarMessage.value = "Update v${best.latestVersionName.ifBlank { best.latestVersionCode }} is ready!"
-                    } else {
-                        _snackbarMessage.value = "You are using the latest version (Build $installedCode)."
+                    when {
+                        best != null && best.latestVersionCode > installedCode && best.updateUrl.startsWith("https://") -> {
+                            _snackbarMessage.value = "Update v${best.latestVersionName.ifBlank { best.latestVersionCode }} is ready!"
+                        }
+                        best != null -> {
+                            _snackbarMessage.value = "You are using the latest version (Build $installedCode)."
+                        }
+                        else -> {
+                            // No manifest from either source: the check failed (offline, no
+                            // releases yet) — don't claim the user is up to date.
+                            _snackbarMessage.value = "Couldn't check for updates. Check your connection and try again."
+                        }
                     }
                 }
             } finally {
@@ -852,7 +861,7 @@ class MessViewModel(
                     rolePreferences.setSelectedRole(LoginRole.USER)
                     onTransferCompleteLogout()
                 } else {
-                    _snackbarMessage.value = result.exceptionOrNull()?.message ?: "Failed to transfer management"
+                    _snackbarMessage.value = userFacingMessage(result.exceptionOrNull(), "Failed to transfer management")
                 }
             } finally {
                 _isBusy.value = false
@@ -870,7 +879,7 @@ class MessViewModel(
                         _snackbarMessage.value = successMessage
                     }
                 } else {
-                    _snackbarMessage.value = result.exceptionOrNull()?.message ?: "Operation failed"
+                    _snackbarMessage.value = userFacingMessage(result.exceptionOrNull(), "Operation failed")
                 }
             } finally {
                 _isBusy.value = false

@@ -29,18 +29,21 @@ object ReportExporter {
 
         // Table 1: Meal Count Hisab
         sb.appendLine("*1. MEAL COUNT TABLE*")
-        sb.appendLine("Member | Regular | Guest | Total")
+        sb.appendLine("Member | Regular | Guest | Half | Total")
         summary.memberLedgers.forEach { ledger ->
             sb.appendLine(
                 "• ${ledger.member.name}: Reg ${Formatters.formatMealCount(ledger.regularMeals)} " +
                     "| Guest ${Formatters.formatMealCount(ledger.guestMeals)} " +
+                    "| Half ${Formatters.formatMealCount(ledger.halfMeals)} " +
                     "| Total ${Formatters.formatMealCount(ledger.totalMeals)}"
             )
         }
         val sumReg = summary.memberLedgers.sumOf { it.regularMeals }
         val sumGuest = summary.memberLedgers.sumOf { it.guestMeals }
+        val sumHalf = summary.memberLedgers.sumOf { it.halfMeals }
         sb.appendLine(
-            "Total: Reg ${Formatters.formatMealCount(sumReg)} | Guest ${Formatters.formatMealCount(sumGuest)} | All ${Formatters.formatMealCount(summary.totalMeals)}"
+            "Total: Reg ${Formatters.formatMealCount(sumReg)} | Guest ${Formatters.formatMealCount(sumGuest)} " +
+                "| Half ${Formatters.formatMealCount(sumHalf)} | All ${Formatters.formatMealCount(summary.totalMeals)}"
         )
         sb.appendLine()
 
@@ -230,8 +233,9 @@ object ReportExporter {
             y += 10f
             canvas.drawRect(leftMargin, y, rightMargin, y + 22f, tableHeaderBgPaint)
             canvas.drawText("Member", leftMargin + 6f, y + 15f, thPaint)
-            canvas.drawText("Regular", 270f, y + 15f, thPaint)
-            canvas.drawText("Guest", 370f, y + 15f, thPaint)
+            canvas.drawText("Regular", 250f, y + 15f, thPaint)
+            canvas.drawText("Guest", 320f, y + 15f, thPaint)
+            canvas.drawText("Half", 390f, y + 15f, thPaint)
             canvas.drawText("Total Meals", 465f, y + 15f, thPaint)
             y += 22f
             canvas.drawLine(leftMargin, y, rightMargin, y, linePaint)
@@ -240,8 +244,9 @@ object ReportExporter {
                 ensureSpace(24f)
                 y += 16f
                 canvas.drawText(ledger.member.name.take(26), leftMargin + 6f, y, boldBodyPaint)
-                canvas.drawText(Formatters.formatMealCount(ledger.regularMeals), 270f, y, bodyPaint)
-                canvas.drawText(Formatters.formatMealCount(ledger.guestMeals), 370f, y, bodyPaint)
+                canvas.drawText(Formatters.formatMealCount(ledger.regularMeals), 250f, y, bodyPaint)
+                canvas.drawText(Formatters.formatMealCount(ledger.guestMeals), 320f, y, bodyPaint)
+                canvas.drawText(Formatters.formatMealCount(ledger.halfMeals), 390f, y, bodyPaint)
                 canvas.drawText(Formatters.formatMealCount(ledger.totalMeals), 465f, y, boldBodyPaint)
                 y += 7f
                 canvas.drawLine(leftMargin, y, rightMargin, y, linePaint)
@@ -249,10 +254,12 @@ object ReportExporter {
             ensureSpace(26f)
             val totalReg = summary.memberLedgers.sumOf { it.regularMeals }
             val totalGuest = summary.memberLedgers.sumOf { it.guestMeals }
+            val totalHalf = summary.memberLedgers.sumOf { it.halfMeals }
             canvas.drawRect(leftMargin, y, rightMargin, y + 22f, totalRowBgPaint)
             canvas.drawText("TOTAL", leftMargin + 6f, y + 15f, boldBodyPaint)
-            canvas.drawText(Formatters.formatMealCount(totalReg), 270f, y + 15f, boldBodyPaint)
-            canvas.drawText(Formatters.formatMealCount(totalGuest), 370f, y + 15f, boldBodyPaint)
+            canvas.drawText(Formatters.formatMealCount(totalReg), 250f, y + 15f, boldBodyPaint)
+            canvas.drawText(Formatters.formatMealCount(totalGuest), 320f, y + 15f, boldBodyPaint)
+            canvas.drawText(Formatters.formatMealCount(totalHalf), 390f, y + 15f, boldBodyPaint)
             canvas.drawText(Formatters.formatMealCount(summary.totalMeals), 465f, y + 15f, boldBodyPaint)
             y += 38f
 

@@ -303,6 +303,7 @@ fun DepositsScreen(
         AddDepositDialog(
             members = data.members,
             defaultDateStr = data.selectedDateStr,
+            monthKey = data.selectedMonthKey,
             onDismiss = { showAddDialog = false },
             onConfirm = { member, amount, dateStr, note ->
                 onAddDeposit(member, amount, dateStr, note)
@@ -316,6 +317,7 @@ fun DepositsScreen(
 private fun AddDepositDialog(
     members: List<MessMember>,
     defaultDateStr: String,
+    monthKey: String,
     onDismiss: () -> Unit,
     onConfirm: (MessMember, Double, String, String) -> Unit
 ) {
@@ -323,6 +325,8 @@ private fun AddDepositDialog(
     var amountStr by remember { mutableStateOf("") }
     var dateStr by remember { mutableStateOf(defaultDateStr) }
     var note by remember { mutableStateOf("") }
+    var amountError by remember { mutableStateOf(false) }
+    var dateError by remember { mutableStateOf(false) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -351,21 +355,43 @@ private fun AddDepositDialog(
                 }
                 OutlinedTextField(
                     value = amountStr,
-                    onValueChange = { amountStr = it },
+                    onValueChange = {
+                        amountStr = Formatters.sanitizeAmountInput(it)
+                        amountError = false
+                    },
                     label = { Text(stringResource(R.string.deposit_amount)) },
+                    isError = amountError,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     singleLine = true,
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("deposit_amount_input")
                 )
+                if (amountError) {
+                    Text(
+                        text = stringResource(R.string.error_enter_valid_amount),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = DangerCrimson
+                    )
+                }
                 OutlinedTextField(
                     value = dateStr,
-                    onValueChange = { dateStr = it },
+                    onValueChange = {
+                        dateStr = it
+                        dateError = false
+                    },
                     label = { Text(stringResource(R.string.date_yyyy_mm_dd)) },
+                    isError = dateError,
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
+                if (dateError) {
+                    Text(
+                        text = stringResource(R.string.error_date_must_be_a_day_in_the_selected_month),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = DangerCrimson
+                    )
+                }
                 OutlinedTextField(
                     value = note,
                     onValueChange = { note = it },
@@ -379,9 +405,11 @@ private fun AddDepositDialog(
             Button(
                 onClick = {
                     val amount = amountStr.toDoubleOrNull() ?: 0.0
-                    val validDate = dateStr.trim().matches(Regex("^[0-9]{4}-[0-9]{2}-[0-9]{2}$"))
-                    if (amount > 0.0 && validDate) {
-                        onConfirm(selectedMember, amount, dateStr.trim(), note)
+                    val date = dateStr.trim()
+                    amountError = amount <= 0.0 || amount > 1_000_000.0
+                    dateError = !Formatters.isDateInMonth(date, monthKey)
+                    if (!amountError && !dateError) {
+                        onConfirm(selectedMember, amount, date, note)
                     }
                 },
                 colors = ButtonDefaults.buttonColors(containerColor = PrimaryCoral),

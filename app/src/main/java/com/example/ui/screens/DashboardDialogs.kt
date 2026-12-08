@@ -244,6 +244,7 @@ fun MealRequestDialog(
     }
     var dateStr by remember { mutableStateOf(defaultDateStr) }
     var reason by remember { mutableStateOf("") }
+    var dateError by remember { mutableStateOf(false) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -283,11 +284,22 @@ fun MealRequestDialog(
                 }
                 OutlinedTextField(
                     value = dateStr,
-                    onValueChange = { dateStr = it },
+                    onValueChange = {
+                        dateStr = it
+                        dateError = false
+                    },
                     label = { Text(stringResource(R.string.effective_date_yyyy_mm_dd)) },
+                    isError = dateError,
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
+                if (dateError) {
+                    Text(
+                        text = stringResource(R.string.error_enter_a_real_date),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = DangerCrimson
+                    )
+                }
                 OutlinedTextField(
                     value = reason,
                     onValueChange = { reason = it },
@@ -301,9 +313,10 @@ fun MealRequestDialog(
         confirmButton = {
             Button(
                 onClick = {
-                    val validDate = dateStr.trim().matches(Regex("^[0-9]{4}-[0-9]{2}-[0-9]{2}$"))
-                    if (validDate) {
-                        onSubmit(action, dateStr.trim(), reason)
+                    val date = dateStr.trim()
+                    dateError = !Formatters.isValidDateStr(date)
+                    if (!dateError) {
+                        onSubmit(action, date, reason)
                         onDismiss()
                     }
                 },
@@ -434,7 +447,7 @@ fun AllMonthsHistorySection(
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 if (summary.publishedReport != null) {
                                     StatusPill(
-                                        text = if (summary.isFromLocalCache) "Cached" else "Published",
+                                        text = stringResource(if (summary.isFromLocalCache) R.string.cached else R.string.published),
                                         containerColor = SuccessSoft,
                                         contentColor = SuccessEmerald
                                     )
@@ -452,9 +465,9 @@ fun AllMonthsHistorySection(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            HistoryStat("Deposits", Formatters.formatCurrency(summary.totalDeposits))
-                            HistoryStat("Shopping", Formatters.formatCurrency(summary.totalShoppingCost))
-                            HistoryStat("Meals", Formatters.formatMealCount(summary.totalMeals))
+                            HistoryStat(stringResource(R.string.deposits), Formatters.formatCurrency(summary.totalDeposits))
+                            HistoryStat(stringResource(R.string.shopping), Formatters.formatCurrency(summary.totalShoppingCost))
+                            HistoryStat(stringResource(R.string.meals), Formatters.formatMealCount(summary.totalMeals))
                         }
 
                         if (myLedger != null) {
@@ -477,11 +490,10 @@ fun AllMonthsHistorySection(
                                         color = TextPrimary
                                     )
                                     Text(
-                                        text = if (netPositive) {
-                                            "Pabe ${Formatters.formatCurrency(myLedger.netBalance)}"
-                                        } else {
-                                            "Dibe ${Formatters.formatCurrency(-myLedger.netBalance)}"
-                                        },
+                                        text = stringResource(
+                                            if (netPositive) R.string.pabe_amount else R.string.dibe_amount,
+                                            Formatters.formatCurrency(if (netPositive) myLedger.netBalance else -myLedger.netBalance)
+                                        ),
                                         fontFamily = JetBrainsMonoFontFamily,
                                         fontWeight = FontWeight.SemiBold,
                                         style = MaterialTheme.typography.labelMedium,

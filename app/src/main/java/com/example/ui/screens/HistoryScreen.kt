@@ -158,7 +158,7 @@ fun HistoryScreen(
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 if (summary.publishedReport != null) {
                                     StatusPill(
-                                        text = if (summary.isFromLocalCache) "Cached" else "Published",
+                                        text = stringResource(if (summary.isFromLocalCache) R.string.cached else R.string.published),
                                         containerColor = SuccessSoft,
                                         contentColor = SuccessEmerald
                                     )
@@ -176,10 +176,10 @@ fun HistoryScreen(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            HistoryMetric("Deposits", Formatters.formatCurrency(summary.totalDeposits))
-                            HistoryMetric("Shopping", Formatters.formatCurrency(summary.totalShoppingCost))
-                            HistoryMetric("Meals", Formatters.formatMealCount(summary.totalMeals))
-                            HistoryMetric("Balance", Formatters.formatCurrency(summary.remainingMessBalance))
+                            HistoryMetric(stringResource(R.string.deposits), Formatters.formatCurrency(summary.totalDeposits))
+                            HistoryMetric(stringResource(R.string.shopping), Formatters.formatCurrency(summary.totalShoppingCost))
+                            HistoryMetric(stringResource(R.string.meals), Formatters.formatMealCount(summary.totalMeals))
+                            HistoryMetric(stringResource(R.string.balance), Formatters.formatCurrency(summary.remainingMessBalance))
                         }
 
                         if (myLedger != null) {
@@ -204,11 +204,10 @@ fun HistoryScreen(
                                     )
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text(
-                                        text = if (netPositive) {
-                                            "Pabe ${Formatters.formatCurrency(myLedger.netBalance)}"
-                                        } else {
-                                            "Dibe ${Formatters.formatCurrency(-myLedger.netBalance)}"
-                                        },
+                                        text = stringResource(
+                                            if (netPositive) R.string.pabe_amount else R.string.dibe_amount,
+                                            Formatters.formatCurrency(if (netPositive) myLedger.netBalance else -myLedger.netBalance)
+                                        ),
                                         fontFamily = JetBrainsMonoFontFamily,
                                         fontWeight = FontWeight.SemiBold,
                                         style = MaterialTheme.typography.labelMedium,
@@ -261,6 +260,7 @@ fun HistoryScreen(
     }
 
     selectedSummaryForTables?.let { repSummary ->
+        val pdfFailedMessage = stringResource(R.string.failed_to_generate_pdf_report)
         MonthlyReportPreviewDialog(
             messName = messName,
             summary = repSummary,
@@ -268,7 +268,7 @@ fun HistoryScreen(
             onExportPdf = {
                 val res = ReportExporter.exportAndSharePdf(context, messName, repSummary)
                 if (res.isFailure) {
-                    onShowMessage("Failed to generate PDF report")
+                    onShowMessage(pdfFailedMessage)
                 }
             },
             onShareText = {

@@ -243,6 +243,7 @@ fun ShoppingScreen(
         AddShoppingDialog(
             members = data.members,
             defaultDateStr = data.selectedDateStr,
+            monthKey = data.selectedMonthKey,
             onDismiss = { showAddDialog = false },
             onConfirm = { title, amount, buyer, dateStr ->
                 onAddShopping(title, amount, buyer, dateStr)
@@ -256,6 +257,7 @@ fun ShoppingScreen(
 private fun AddShoppingDialog(
     members: List<MessMember>,
     defaultDateStr: String,
+    monthKey: String,
     onDismiss: () -> Unit,
     onConfirm: (String, Double, MessMember, String) -> Unit
 ) {
@@ -263,6 +265,9 @@ private fun AddShoppingDialog(
     var amountStr by remember { mutableStateOf("") }
     var selectedBuyer by remember { mutableStateOf(members.first()) }
     var dateStr by remember { mutableStateOf(defaultDateStr) }
+    var titleError by remember { mutableStateOf(false) }
+    var amountError by remember { mutableStateOf(false) }
+    var dateError by remember { mutableStateOf(false) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -272,24 +277,46 @@ private fun AddShoppingDialog(
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(
                     value = title,
-                    onValueChange = { title = it },
+                    onValueChange = {
+                        title = it
+                        titleError = false
+                    },
                     label = { Text(stringResource(R.string.grocery_bazaar_items)) },
                     placeholder = { Text(stringResource(R.string.e_g_rice_5kg_chicken_oil_spices)) },
+                    isError = titleError,
                     singleLine = true,
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("shopping_title_input")
                 )
+                if (titleError) {
+                    Text(
+                        text = stringResource(R.string.error_shopping_description_required),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = DangerCrimson
+                    )
+                }
                 OutlinedTextField(
                     value = amountStr,
-                    onValueChange = { amountStr = it },
+                    onValueChange = {
+                        amountStr = Formatters.sanitizeAmountInput(it)
+                        amountError = false
+                    },
                     label = { Text(stringResource(R.string.total_cost)) },
+                    isError = amountError,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     singleLine = true,
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("shopping_amount_input")
                 )
+                if (amountError) {
+                    Text(
+                        text = stringResource(R.string.error_enter_valid_amount),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = DangerCrimson
+                    )
+                }
                 Text(stringResource(R.string.bought_by), style = MaterialTheme.typography.labelMedium, color = TextSecondary)
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(members, key = { it.uid }) { m ->
@@ -311,20 +338,34 @@ private fun AddShoppingDialog(
                 }
                 OutlinedTextField(
                     value = dateStr,
-                    onValueChange = { dateStr = it },
+                    onValueChange = {
+                        dateStr = it
+                        dateError = false
+                    },
                     label = { Text(stringResource(R.string.date_yyyy_mm_dd)) },
+                    isError = dateError,
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
+                if (dateError) {
+                    Text(
+                        text = stringResource(R.string.error_date_must_be_a_day_in_the_selected_month),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = DangerCrimson
+                    )
+                }
             }
         },
         confirmButton = {
             Button(
                 onClick = {
                     val amount = amountStr.toDoubleOrNull() ?: 0.0
-                    val validDate = dateStr.trim().matches(Regex("^[0-9]{4}-[0-9]{2}-[0-9]{2}$"))
-                    if (title.isNotBlank() && amount > 0.0 && validDate) {
-                        onConfirm(title, amount, selectedBuyer, dateStr.trim())
+                    val date = dateStr.trim()
+                    titleError = title.isBlank()
+                    amountError = amount <= 0.0 || amount > 1_000_000.0
+                    dateError = !Formatters.isDateInMonth(date, monthKey)
+                    if (!titleError && !amountError && !dateError) {
+                        onConfirm(title, amount, selectedBuyer, date)
                     }
                 },
                 colors = ButtonDefaults.buttonColors(containerColor = PrimaryCoral),

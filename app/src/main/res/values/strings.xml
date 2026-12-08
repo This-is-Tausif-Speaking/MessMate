@@ -69,6 +69,10 @@
     <string name="e_g_rice_5kg_chicken_oil_spices">e.g., Rice 5kg, Chicken, Oil, Spices</string>
     <string name="each_half_meal_counts_as_0_5_toward_the_daily_total">Each half meal counts as 0.5 toward the daily total.</string>
     <string name="effective_date_yyyy_mm_dd">Effective Date (YYYY-MM-DD)</string>
+    <string name="error_date_must_be_a_day_in_the_selected_month">Date must be a real day inside the selected month.</string>
+    <string name="error_enter_a_real_date">Enter a real date (YYYY-MM-DD).</string>
+    <string name="error_enter_valid_amount">Enter an amount between ৳0.01 and ৳1,000,000.</string>
+    <string name="error_shopping_description_required">Enter what you bought (description).</string>
     <string name="enter_the_6_character_invite_code_from_your_mess_manager_your_name_and_photo_will_appear_on_the_manager_dashboard_immediately">Enter the 6-character Invite Code from your Mess Manager. Your name and photo will appear on the Manager Dashboard immediately.</string>
     <string name="entries">%1$s entries</string>
     <string name="entries_dates">Entries / Dates</string>
@@ -244,4 +248,20 @@
     <string name="your_review">Your Review</string>
     <string name="monthly_report_published">Monthly Report Published</string>
     <string name="monthly_report_published_body">%1$s meal report is now live! Rate: %2$s.</string>
+    <!-- Strings extracted from screens that still had hardcoded English text -->
+    <string name="balance">Balance</string>
+    <string name="cached">Cached</string>
+    <string name="dibe_amount">Dibe %1$s</string>
+    <string name="downloading_update_approve_installer">Downloading update… Approve the Android installer prompt when download finishes.</string>
+    <string name="failed_to_generate_pdf_report">Failed to generate PDF report</string>
+    <string name="invite_code_copied">Invite code %1$s copied!</string>
+    <string name="meals">Meals</string>
+    <string name="none">None</string>
+    <string name="meals_off">Meals OFF</string>
+    <string name="meals_on">Meals ON</string>
+    <string name="pabe_amount">Pabe %1$s</string>
+    <string name="published">Published</string>
+    <string name="request_meal_off_on_abedon">Request Meal OFF / ON (Abedon)</string>
+    <string name="request_meal_on_off_abedon">Request Meal ON / OFF (Abedon)</string>
+    <string name="unable_to_open_update_link">Unable to open update download link.</string>
 </resources>

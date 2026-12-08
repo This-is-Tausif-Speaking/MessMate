@@ -1,6 +1,7 @@
 package com.example.data
 
 import android.content.Context
+import com.example.BuildConfig
 import com.example.R
 import com.example.util.Formatters
 import com.google.firebase.Firebase
@@ -90,10 +91,8 @@ class MessRepository(
     }
 
     suspend fun fetchLatestGitHubUpdateInfo(): AppUpdateInfo? = withContext(Dispatchers.IO) {
-        val manifestUrls = listOf(
-            "https://github.com/This-is-Tausif-Speaking/MessMate-Releases/releases/latest/download/version.json",
-            "https://github.com/This-is-Tausif-Speaking/MessMate/releases/latest/download/version.json"
-        )
+        // Owner comes from BuildConfig so forks/renamed repos poll their own releases.
+        val manifestUrls = BuildConfig.UPDATE_MANIFEST_URLS.toList()
         manifestUrls.mapNotNull { manifestUrl ->
             runCatching {
                 val body = fetchHttpsTextWithRedirects(manifestUrl) ?: return@runCatching null

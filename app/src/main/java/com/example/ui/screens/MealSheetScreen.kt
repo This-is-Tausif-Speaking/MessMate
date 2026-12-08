@@ -150,7 +150,7 @@ fun MealSheetScreen(
                                 )
                             }
                             StatusPill(
-                                text = if (myMealActive) "Meals ON" else "Meals OFF",
+                                text = stringResource(if (myMealActive) R.string.meals_on else R.string.meals_off),
                                 containerColor = if (myMealActive) SuccessSoft else DangerSoft,
                                 contentColor = if (myMealActive) SuccessEmerald else DangerCrimson
                             )

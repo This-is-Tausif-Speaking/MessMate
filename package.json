@@ -4,7 +4,7 @@
   "private": true,
   "description": "Firestore security-rules tests for MessMate",
   "scripts": {
-    "test:rules": "firebase emulators:exec --only firestore --project demo-no-project \"node --test firestore.test.js\""
+    "test:rules": "npx --yes firebase-tools@15 emulators:exec --only firestore --project demo-no-project \"node --test firestore.test.js\""
   },
   "devDependencies": {
     "@firebase/rules-unit-testing": "^5.0.2",

@@ -21,6 +21,19 @@ android {
     versionCode = ciVersionCode
     versionName = ciVersionName
 
+    // Release manifests polled by the in-app update check. Forks or renamed repos
+    // override the owner with -PreleasesOwner=<github-owner> (or gradle.properties).
+    val releasesOwner = (project.findProperty("releasesOwner") as? String)?.takeIf { it.isNotBlank() }
+        ?: "This-is-Tausif-Speaking"
+    buildConfigField(
+      "String[]",
+      "UPDATE_MANIFEST_URLS",
+      listOf(
+        "https://github.com/$releasesOwner/MessMate-Releases/releases/latest/download/version.json",
+        "https://github.com/$releasesOwner/MessMate/releases/latest/download/version.json"
+      ).joinToString(prefix = "{ ", postfix = " }", separator = ", ") { "\"$it\"" }
+    )
+
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
 

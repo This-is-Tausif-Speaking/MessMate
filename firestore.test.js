@@ -702,3 +702,290 @@ test("Legacy breakfast fields are tolerated and half meals are range-checked", a
     })
   );
 });
+
+test("Manager can edit and delete deposits and shopping; regular members cannot", async () => {
+  await seedMessAndTwoMembers();
+  const mgrDb = testEnv.authenticatedContext(MANAGER_UID).firestore();
+  const memberDb = testEnv.authenticatedContext(MEMBER_UID).firestore();
+  const outsiderDb = testEnv.authenticatedContext(OUTSIDER_UID).firestore();
+  const now = pastTime();
+
+  // Seed one deposit and one shopping entry so update/delete paths can run.
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    const t = pastTime(20000);
+    await db.collection("messes").doc(MESS_ID).collection("deposits").doc("dep_edit").set({
+      messId: MESS_ID,
+      monthKey: MONTH_KEY,
+      memberUid: MEMBER_UID,
+      memberName: "Nabil",
+      amount: 1000.0,
+      dateStr: DATE_STR,
+      recordedByUid: MANAGER_UID,
+      memberUids: [MANAGER_UID, MEMBER_UID],
+      createdAt: t,
+      updatedAt: t,
+    });
+    await db.collection("messes").doc(MESS_ID).collection("shopping").doc("shop_edit").set({
+      messId: MESS_ID,
+      monthKey: MONTH_KEY,
+      title: "Rice",
+      amount: 500.0,
+      buyerUid: MEMBER_UID,
+      buyerName: "Nabil",
+      dateStr: DATE_STR,
+      recordedByUid: MANAGER_UID,
+      memberUids: [MANAGER_UID, MEMBER_UID],
+      createdAt: t,
+      updatedAt: t,
+    });
+  });
+
+  const depositRef = mgrDb.collection("messes").doc(MESS_ID).collection("deposits").doc("dep_edit");
+  const shoppingRef = mgrDb.collection("messes").doc(MESS_ID).collection("shopping").doc("shop_edit");
+
+  // Manager edits amount, date, note and reassigns the member.
+  await assertSucceeds(
+    depositRef.update({
+      amount: 1500.0,
+      dateStr: DATE_STR,
+      note: "Top-up",
+      memberUid: MEMBER_UID,
+      memberName: "Nabil",
+      memberUids: [MANAGER_UID, MEMBER_UID],
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(
+    shoppingRef.update({
+      title: "Rice (5kg)",
+      amount: 650.0,
+      buyerUid: MANAGER_UID,
+      buyerName: "Tariq",
+      dateStr: DATE_STR,
+      memberUids: [MANAGER_UID, MEMBER_UID],
+      updatedAt: now,
+    })
+  );
+
+  // Immutable bookkeeping fields stay frozen even for the manager.
+  await assertFails(
+    depositRef.update({
+      monthKey: "2026-12",
+      updatedAt: now,
+    })
+  );
+  await assertFails(
+    depositRef.update({
+      createdAt: pastTime(99999),
+      updatedAt: now,
+    })
+  );
+
+  // Out-of-range and malformed values are rejected on update, not just on create.
+  await assertFails(
+    depositRef.update({
+      amount: 0,
+      updatedAt: now,
+    })
+  );
+  await assertFails(
+    shoppingRef.update({
+      amount: 1000000.01,
+      updatedAt: now,
+    })
+  );
+
+  // Regular members and outsiders cannot edit or delete money records.
+  await assertFails(
+    memberDb.collection("messes").doc(MESS_ID).collection("deposits").doc("dep_edit").update({
+      amount: 9999.0,
+      memberUids: [MANAGER_UID, MEMBER_UID],
+      updatedAt: now,
+    })
+  );
+  await assertFails(
+    memberDb.collection("messes").doc(MESS_ID).collection("shopping").doc("shop_edit").delete()
+  );
+  await assertFails(
+    outsiderDb.collection("messes").doc(MESS_ID).collection("deposits").doc("dep_edit").delete()
+  );
+
+  // The manager can delete; the member cannot.
+  await assertSucceeds(depositRef.delete());
+  await assertFails(
+    memberDb.collection("messes").doc(MESS_ID).collection("deposits").doc("dep_edit").delete()
+  );
+  await assertSucceeds(shoppingRef.delete());
+});
+
+test("Manager can republish a month report; only the reviewer can change their review", async () => {
+  await seedMessAndTwoMembers();
+  const mgrDb = testEnv.authenticatedContext(MANAGER_UID).firestore();
+  const memberDb = testEnv.authenticatedContext(MEMBER_UID).firestore();
+  const now = pastTime();
+
+  const reportRef = mgrDb.collection("messes").doc(MESS_ID).collection("monthReports").doc(MONTH_KEY);
+  const reviewRef = reportRef.collection("reviews").doc(MEMBER_UID);
+
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    const t = pastTime(20000);
+    await db.collection("messes").doc(MESS_ID).collection("monthReports").doc(MONTH_KEY).set({
+      messId: MESS_ID,
+      monthKey: MONTH_KEY,
+      managerUid: MANAGER_UID,
+      managerName: "Tariq",
+      totalDeposits: 5000.0,
+      totalShoppingCost: 4200.0,
+      totalMeals: 60.0,
+      mealRate: 70.0,
+      memberSummaries: [
+        { uid: MANAGER_UID, name: "Tariq", paid: 2500.0, meals: 30.0, cost: 2100.0, net: 400.0 },
+        { uid: MEMBER_UID, name: "Nabil", paid: 2500.0, meals: 30.0, cost: 2100.0, net: 400.0 },
+      ],
+      memberUids: [MANAGER_UID, MEMBER_UID],
+      publishedAt: t,
+      updatedAt: t,
+    });
+    await db.collection("messes").doc(MESS_ID).collection("monthReports").doc(MONTH_KEY)
+      .collection("reviews").doc(MEMBER_UID).set({
+        messId: MESS_ID,
+        monthKey: MONTH_KEY,
+        reviewerUid: MEMBER_UID,
+        memberName: "Nabil",
+        rating: 5,
+        comment: "Great management this month!",
+        memberUids: [MANAGER_UID, MEMBER_UID],
+        createdAt: t,
+        updatedAt: t,
+      });
+  });
+
+  // Manager republishes corrected totals; publishedAt must stay untouched.
+  await assertSucceeds(
+    reportRef.update({
+      managerUid: MANAGER_UID,
+      managerName: "Tariq",
+      totalDeposits: 6000.0,
+      totalShoppingCost: 4300.0,
+      totalMeals: 64.0,
+      mealRate: 67.19,
+      memberSummaries: [
+        { uid: MANAGER_UID, name: "Tariq", paid: 3000.0, meals: 32.0, cost: 2150.08, net: 849.92 },
+        { uid: MEMBER_UID, name: "Nabil", paid: 3000.0, meals: 32.0, cost: 2150.08, net: 849.92 },
+      ],
+      memberUids: [MANAGER_UID, MEMBER_UID],
+      updatedAt: now,
+    })
+  );
+
+  // A regular member cannot alter the published report.
+  await assertFails(
+    memberDb.collection("messes").doc(MESS_ID).collection("monthReports").doc(MONTH_KEY).update({
+      mealRate: 1.0,
+      updatedAt: now,
+    })
+  );
+
+  // The reviewer updates their own rating and comment.
+  await assertSucceeds(
+    memberDb.collection("messes").doc(MESS_ID).collection("monthReports").doc(MONTH_KEY)
+      .collection("reviews").doc(MEMBER_UID).update({
+        rating: 4,
+        comment: "Good, but the rate could be lower.",
+        memberName: "Nabil",
+        updatedAt: now,
+      })
+  );
+
+  // Not even the manager can rewrite someone else's rating.
+  await assertFails(
+    mgrDb.collection("messes").doc(MESS_ID).collection("monthReports").doc(MONTH_KEY)
+      .collection("reviews").doc(MEMBER_UID).update({
+        rating: 1,
+        updatedAt: now,
+      })
+  );
+
+  // The manager can only backfill the membership list on a review.
+  await assertSucceeds(
+    mgrDb.collection("messes").doc(MESS_ID).collection("monthReports").doc(MONTH_KEY)
+      .collection("reviews").doc(MEMBER_UID).update({
+        memberUids: [MANAGER_UID, MEMBER_UID],
+        updatedAt: now,
+      })
+  );
+});
+
+test("Manager can backfill memberUids on alerts and meal requests; members cannot", async () => {
+  await seedMessAndTwoMembers();
+  const mgrDb = testEnv.authenticatedContext(MANAGER_UID).firestore();
+  const memberDb = testEnv.authenticatedContext(MEMBER_UID).firestore();
+  const now = pastTime();
+
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    const t = pastTime(20000);
+    await db.collection("messes").doc(MESS_ID).collection("alerts").doc("alert_backfill").set({
+      messId: MESS_ID,
+      monthKey: MONTH_KEY,
+      title: "Low Mess Balance",
+      message: "Balance below 500. Please deposit soon.",
+      remainingBalance: 350.0,
+      sentByUid: MANAGER_UID,
+      sentByName: "Tariq",
+      memberUids: [MANAGER_UID],
+      createdAt: t,
+    });
+    await db.collection("messes").doc(MESS_ID).collection("mealRequests").doc("req_backfill").set({
+      messId: MESS_ID,
+      monthKey: MONTH_KEY,
+      requesterUid: MEMBER_UID,
+      memberName: "Nabil",
+      requestedAction: "OFF",
+      effectiveDateStr: DATE_STR,
+      status: "APPROVED",
+      reviewedByUid: MANAGER_UID,
+      memberUids: [MANAGER_UID],
+      createdAt: t,
+      updatedAt: t,
+    });
+  });
+
+  const alertRef = mgrDb.collection("messes").doc(MESS_ID).collection("alerts").doc("alert_backfill");
+  const requestRef = mgrDb.collection("messes").doc(MESS_ID).collection("mealRequests").doc("req_backfill");
+
+  // Alerts allow only the memberUids list to change (no other field, no updatedAt).
+  await assertSucceeds(alertRef.update({ memberUids: [MANAGER_UID, MEMBER_UID] }));
+  await assertFails(alertRef.update({ message: "Edited by manager", memberUids: [MANAGER_UID, MEMBER_UID] }));
+
+  // Meal requests allow only memberUids + updatedAt on an already-reviewed request.
+  await assertSucceeds(
+    requestRef.update({
+      memberUids: [MANAGER_UID, MEMBER_UID],
+      updatedAt: now,
+    })
+  );
+  // Status tampering after approval is impossible.
+  await assertFails(
+    requestRef.update({
+      status: "PENDING",
+      memberUids: [MANAGER_UID, MEMBER_UID],
+      updatedAt: now,
+    })
+  );
+
+  // Regular members can do neither.
+  await assertFails(
+    memberDb.collection("messes").doc(MESS_ID).collection("alerts").doc("alert_backfill").update({
+      memberUids: [MANAGER_UID, MEMBER_UID],
+    })
+  );
+  await assertFails(
+    memberDb.collection("messes").doc(MESS_ID).collection("mealRequests").doc("req_backfill").update({
+      memberUids: [MANAGER_UID, MEMBER_UID],
+      updatedAt: now,
+    })
+  );
+});

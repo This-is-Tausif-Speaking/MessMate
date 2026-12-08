@@ -504,8 +504,8 @@ fun MonthlyReportTablesContent(summary: MonthlySummary) {
                     val extra = if (ledger.deposits.size > 2) " +${ledger.deposits.size - 2}" else ""
                     "${ledger.deposits.size}x ($firstTwo$extra)"
                 }
-                ledger.totalPaid > 0.0 -> "Published"
-                else -> "None"
+                ledger.totalPaid > 0.0 -> stringResource(R.string.published)
+                else -> stringResource(R.string.none)
             }
             TableDataRow(
                 cells = listOf(

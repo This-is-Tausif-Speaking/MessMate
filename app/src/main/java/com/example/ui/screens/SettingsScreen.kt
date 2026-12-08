@@ -100,15 +100,17 @@ fun SettingsScreen(
         updateInfo.latestVersionCode > installedCode &&
         updateInfo.updateUrl.startsWith("https://")
 
+    val downloadingUpdateMessage = stringResource(R.string.downloading_update_approve_installer)
+    val updateLinkFailedMessage = stringResource(R.string.unable_to_open_update_link)
     val launchApprovedUpdate: (String) -> Unit = { url ->
         val opened = runCatching {
             val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
             context.startActivity(intent)
         }
         if (opened.isSuccess) {
-            onShowMessage("Downloading update... Approve the Android installer prompt when download finishes.")
+            onShowMessage(downloadingUpdateMessage)
         } else {
-            onShowMessage("Unable to open update download link.")
+            onShowMessage(updateLinkFailedMessage)
         }
     }
 

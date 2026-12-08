@@ -17,6 +17,42 @@ enum class OperationType(val value: String) {
     WRITE("write")
 }
 
+/**
+ * Maps an exception chain to a short message that is safe to show in snackbars and
+ * full-screen error states. Raw Firestore codes ("PERMISSION_DENIED: Missing or
+ * insufficient permissions") are logging material, not user-facing text; validation
+ * errors thrown by the app keep their own descriptive messages.
+ */
+fun userFacingMessage(exception: Throwable?, fallback: String): String {
+    if (exception == null) return fallback
+    val firestoreError = generateSequence(exception) { it.cause }
+        .filterIsInstance<FirebaseFirestoreException>()
+        .firstOrNull()
+    if (firestoreError != null) {
+        return when (firestoreError.code) {
+            FirebaseFirestoreException.Code.PERMISSION_DENIED ->
+                "You don't have permission to do that. Sign out and back in if this keeps happening."
+            FirebaseFirestoreException.Code.UNAUTHENTICATED ->
+                "Your session expired. Sign out and back in to continue."
+            FirebaseFirestoreException.Code.UNAVAILABLE,
+            FirebaseFirestoreException.Code.DEADLINE_EXCEEDED ->
+                "Couldn't reach the server. Check your internet connection and try again."
+            FirebaseFirestoreException.Code.NOT_FOUND ->
+                "That record no longer exists. Refresh and try again."
+            FirebaseFirestoreException.Code.ALREADY_EXISTS ->
+                "That already exists. Try a different value."
+            FirebaseFirestoreException.Code.RESOURCE_EXHAUSTED ->
+                "Too many requests right now. Wait a moment and try again."
+            FirebaseFirestoreException.Code.ABORTED,
+            FirebaseFirestoreException.Code.INTERNAL,
+            FirebaseFirestoreException.Code.UNKNOWN ->
+                "Something went wrong on the server. Please try again."
+            else -> firestoreError.message?.takeIf { it.isNotBlank() } ?: fallback
+        }
+    }
+    return exception.message?.trim()?.takeIf { it.isNotBlank() } ?: fallback
+}
+
 fun handleFirestoreError(
     exception: Throwable,
     operationType: OperationType,
