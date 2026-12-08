@@ -1,5 +1,6 @@
 package com.example
 
+import com.example.data.DailyMealEntry
 import com.example.util.Formatters
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -19,6 +20,19 @@ class ExampleUnitTest {
         assertEquals("2026-12", Formatters.shiftMonthKey("2026-11", 1))
         assertEquals("2027-01", Formatters.shiftMonthKey("2026-12", 1))
         assertEquals("2025-12", Formatters.shiftMonthKey("2026-01", -1))
+    }
+
+    @Test
+    fun dailyMealEntryTotal_countsHalfMealsAsHalf() {
+        assertEquals(0.0, DailyMealEntry().totalDayMeals, 0.0001)
+        assertEquals(1.0, DailyMealEntry(regularMeals = 1.0).totalDayMeals, 0.0001)
+        assertEquals(0.5, DailyMealEntry(halfMeals = 1.0).totalDayMeals, 0.0001)
+        assertEquals(1.0, DailyMealEntry(halfMeals = 2.0).totalDayMeals, 0.0001)
+        assertEquals(2.0, DailyMealEntry(guestMeals = 2.0).totalDayMeals, 0.0001)
+        // regular + guest + half * 0.5
+        val mixed = DailyMealEntry(regularMeals = 2.0, guestMeals = 1.0, halfMeals = 3.0)
+        assertEquals(4.5, mixed.totalDayMeals, 0.0001)
+        assertEquals("4.5", Formatters.formatMealCount(mixed.totalDayMeals))
     }
 
     @Test

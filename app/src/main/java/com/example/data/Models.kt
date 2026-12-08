@@ -73,7 +73,6 @@ data class MessWorkspace(
     val activeManagerUid: String = "",
     val activeManagerName: String = "",
     val activeMonthKey: String = "",
-    val breakfastEnabled: Boolean = true,
     val memberUids: List<String> = emptyList(),
     val monthlyManagers: Map<String, String> = emptyMap(),
     @ServerTimestamp val createdAt: Timestamp? = null,
@@ -90,6 +89,7 @@ data class MessMember(
     val photoData: String = "",
     val mealActive: Boolean = true,
     val joinedDateStr: String = "",
+    val inviteCodeUsed: String = "",
     val memberUids: List<String> = emptyList(),
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
@@ -140,13 +140,13 @@ data class DailyMealEntry(
     val memberName: String = "",
     val regularMeals: Double = 0.0,
     val guestMeals: Double = 0.0,
-    val breakfastActive: Boolean = true,
+    val halfMeals: Double = 0.0,
     val updatedByUid: String = "",
     val memberUids: List<String> = emptyList(),
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
-    val totalDayMeals: Double get() = regularMeals + guestMeals
+    val totalDayMeals: Double get() = regularMeals + guestMeals + halfMeals * 0.5
 }
 
 @Keep
@@ -194,6 +194,7 @@ data class PublishedMemberSummary(
     val paid: Double = 0.0,
     val regularMeals: Double = 0.0,
     val guestMeals: Double = 0.0,
+    val halfMeals: Double = 0.0,
     val meals: Double = 0.0,
     val cost: Double = 0.0,
     val net: Double = 0.0
@@ -234,11 +235,22 @@ data class MonthReview(
 
 // --- DERIVED UI / LEDGER MODELS ---
 
+/** All live records for a single month of one mess. */
+data class MonthRecords(
+    val monthKey: String,
+    val deposits: List<DepositEntry>,
+    val shopping: List<ShoppingEntry>,
+    val meals: List<DailyMealEntry>
+) {
+    val hasData: Boolean get() = deposits.isNotEmpty() || shopping.isNotEmpty() || meals.isNotEmpty()
+}
+
 data class MemberMonthlyLedger(
     val member: MessMember,
     val totalPaid: Double,
     val regularMeals: Double,
     val guestMeals: Double,
+    val halfMeals: Double,
     val totalMeals: Double,
     val mealCost: Double,
     val netBalance: Double, // positive = Pabe (Receivable), negative = Dibe (Payable)

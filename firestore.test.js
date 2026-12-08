@@ -66,7 +66,6 @@ async function seedMessAndTwoMembers() {
       activeManagerUid: MANAGER_UID,
       activeManagerName: "Tariq",
       activeMonthKey: MONTH_KEY,
-      breakfastEnabled: true,
       memberUids: [MANAGER_UID, MEMBER_UID],
       monthlyManagers: { [MONTH_KEY]: "Tariq" },
       createdAt: now,
@@ -79,6 +78,7 @@ async function seedMessAndTwoMembers() {
       photoData: "https://example.com/tariq.jpg",
       mealActive: true,
       joinedDateStr: DATE_STR,
+      inviteCodeUsed: INVITE_CODE,
       memberUids: [MANAGER_UID, MEMBER_UID],
       createdAt: now,
       updatedAt: now,
@@ -90,6 +90,7 @@ async function seedMessAndTwoMembers() {
       photoData: "https://example.com/nabil.jpg",
       mealActive: true,
       joinedDateStr: DATE_STR,
+      inviteCodeUsed: INVITE_CODE,
       memberUids: [MANAGER_UID, MEMBER_UID],
       createdAt: now,
       updatedAt: now,
@@ -229,7 +230,7 @@ test("Manager can create deposits, shopping, and meals; regular member cannot", 
       memberName: "Nabil",
       regularMeals: 1.5,
       guestMeals: 1.0,
-      breakfastActive: true,
+      halfMeals: 1.0,
       updatedByUid: MANAGER_UID,
       memberUids: [MANAGER_UID, MEMBER_UID],
       createdAt: now,
@@ -244,6 +245,63 @@ test("Manager can create deposits, shopping, and meals; regular member cannot", 
   );
   await assertFails(
     memberDb.collection("messes").doc(MESS_ID).collection("deposits").get()
+  );
+});
+
+test("App query shapes: memberUids-scoped month queries succeed, month-only queries fail", async () => {
+  await seedMessAndTwoMembers();
+  const mgrDb = testEnv.authenticatedContext(MANAGER_UID).firestore();
+  const memberDb = testEnv.authenticatedContext(MEMBER_UID).firestore();
+  const outsiderDb = testEnv.authenticatedContext(OUTSIDER_UID).firestore();
+  const now = pastTime();
+
+  await assertSucceeds(
+    mgrDb.collection("messes").doc(MESS_ID).collection("deposits").doc("dep_q").set({
+      messId: MESS_ID,
+      monthKey: MONTH_KEY,
+      memberUid: MEMBER_UID,
+      memberName: "Nabil",
+      amount: 2500.0,
+      dateStr: DATE_STR,
+      recordedByUid: MANAGER_UID,
+      memberUids: [MANAGER_UID, MEMBER_UID],
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // The exact query the Android app runs for the live month:
+  // memberUids array-contains + monthKey equality.
+  await assertSucceeds(
+    memberDb.collection("messes").doc(MESS_ID).collection("deposits")
+      .where("memberUids", "array-contains", MEMBER_UID)
+      .where("monthKey", "==", MONTH_KEY)
+      .get()
+  );
+  // Members list (bundle load) with the same scoping.
+  await assertSucceeds(
+    memberDb.collection("messes").doc(MESS_ID).collection("members")
+      .where("memberUids", "array-contains", MEMBER_UID)
+      .get()
+  );
+
+  // Regression: the month filter alone cannot prove membership, so the whole
+  // query is denied (this is what broke login with "Unable to Load Mess").
+  await assertFails(
+    memberDb.collection("messes").doc(MESS_ID).collection("deposits")
+      .where("monthKey", "==", MONTH_KEY)
+      .get()
+  );
+  await assertFails(
+    memberDb.collection("messes").doc(MESS_ID).collection("members").get()
+  );
+
+  // An outsider borrowing a member's uid in the filter still cannot read.
+  await assertFails(
+    outsiderDb.collection("messes").doc(MESS_ID).collection("deposits")
+      .where("memberUids", "array-contains", MANAGER_UID)
+      .where("monthKey", "==", MONTH_KEY)
+      .get()
   );
 });
 
@@ -438,4 +496,209 @@ test("App version metadata (/appConfig/android) allows signed-in get only, denie
   );
 });
 
+test("Joining a mess requires the invite code that belongs to that mess", async () => {
+  await seedMessAndTwoMembers();
+  const outsiderDb = testEnv.authenticatedContext(OUTSIDER_UID).firestore();
+  const now = pastTime();
+  const messRef = outsiderDb.collection("messes").doc(MESS_ID);
+  const memberRef = messRef.collection("members").doc(OUTSIDER_UID);
 
+  const memberDoc = (code) => {
+    const doc = {
+      uid: OUTSIDER_UID,
+      messId: MESS_ID,
+      name: "Outsider",
+      photoData: "data:image/jpeg;base64,abc",
+      mealActive: true,
+      joinedDateStr: DATE_STR,
+      memberUids: [MANAGER_UID, OUTSIDER_UID],
+      createdAt: now,
+      updatedAt: now,
+    };
+    if (code !== null) doc.inviteCodeUsed = code;
+    return doc;
+  };
+  const joinBatch = (code) => {
+    const batch = outsiderDb.batch();
+    batch.set(memberRef, memberDoc(code));
+    batch.update(messRef, {
+      memberUids: [MANAGER_UID, MEMBER_UID, OUTSIDER_UID],
+      updatedAt: now,
+    });
+    return batch;
+  };
+
+  // A made-up code is rejected.
+  await assertFails(joinBatch("WRONG1").commit());
+
+  // Omitting the code entirely (older app builds) is rejected too.
+  await assertFails(joinBatch(null).commit());
+
+  // Appending yourself to the mess without creating a member record is rejected.
+  const noMemberBatch = outsiderDb.batch();
+  noMemberBatch.update(messRef, {
+    memberUids: [MANAGER_UID, MEMBER_UID, OUTSIDER_UID],
+    updatedAt: now,
+  });
+  await assertFails(noMemberBatch.commit());
+
+  // Creating a member record without being added to the mess is rejected.
+  await assertFails(outsiderDb.batch().set(memberRef, memberDoc(INVITE_CODE)).commit());
+
+  // The real invite code works.
+  await assertSucceeds(joinBatch(INVITE_CODE).commit());
+});
+
+test("Manager can create a mess, member record and invite code in one batch", async () => {
+  const mgrDb = testEnv.authenticatedContext(MANAGER_UID).firestore();
+  const now = pastTime();
+  const newMessId = "mess_beta_02";
+  const newCode = "BETA26";
+
+  const batch = mgrDb.batch();
+  batch.set(mgrDb.collection("inviteCodes").doc(newCode), {
+    code: newCode,
+    messId: newMessId,
+    messName: "Beta Mess",
+    creatorUid: MANAGER_UID,
+    activeManagerUid: MANAGER_UID,
+    createdAt: now,
+    updatedAt: now,
+  });
+  batch.set(mgrDb.collection("messes").doc(newMessId), {
+    name: "Beta Mess",
+    inviteCode: newCode,
+    activeManagerUid: MANAGER_UID,
+    activeManagerName: "Tariq",
+    activeMonthKey: MONTH_KEY,
+    memberUids: [MANAGER_UID],
+    monthlyManagers: { [MONTH_KEY]: "Tariq" },
+    createdAt: now,
+    updatedAt: now,
+  });
+  batch.set(mgrDb.collection("messes").doc(newMessId).collection("members").doc(MANAGER_UID), {
+    uid: MANAGER_UID,
+    messId: newMessId,
+    name: "Tariq",
+    photoData: "data:image/jpeg;base64,abc",
+    mealActive: true,
+    joinedDateStr: DATE_STR,
+    inviteCodeUsed: newCode,
+    memberUids: [MANAGER_UID],
+    createdAt: now,
+    updatedAt: now,
+  });
+  await assertSucceeds(batch.commit());
+});
+
+test("Membership lists cannot contain duplicates", async () => {
+  await seedMessAndTwoMembers();
+  const mgrDb = testEnv.authenticatedContext(MANAGER_UID).firestore();
+  const now = pastTime();
+
+  await assertFails(
+    mgrDb.collection("messes").doc(MESS_ID).collection("alerts").doc("alert_dup").set({
+      messId: MESS_ID,
+      monthKey: MONTH_KEY,
+      title: "Low Mess Balance",
+      message: "Balance below 500. Please deposit soon.",
+      remainingBalance: 350.0,
+      sentByUid: MANAGER_UID,
+      sentByName: "Tariq",
+      memberUids: [MANAGER_UID, MANAGER_UID],
+      createdAt: now,
+    })
+  );
+});
+
+test("Legacy breakfast fields are tolerated and half meals are range-checked", async () => {
+  await seedMessAndTwoMembers();
+  const mgrDb = testEnv.authenticatedContext(MANAGER_UID).firestore();
+  const now = pastTime();
+  const legacyMessId = "mess_legacy_01";
+  const legacyCode = "LEGACY";
+  const mealId = `${MONTH_KEY}_${DATE_STR}_${MEMBER_UID}`;
+
+  // Records written by older app versions still carry the breakfast fields.
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    const legacyNow = pastTime(20000);
+    await db.collection("inviteCodes").doc(legacyCode).set({
+      code: legacyCode,
+      messId: legacyMessId,
+      messName: "Legacy Mess",
+      creatorUid: MANAGER_UID,
+      activeManagerUid: MANAGER_UID,
+      createdAt: legacyNow,
+      updatedAt: legacyNow,
+    });
+    await db.collection("messes").doc(legacyMessId).set({
+      name: "Legacy Mess",
+      inviteCode: legacyCode,
+      activeManagerUid: MANAGER_UID,
+      activeManagerName: "Tariq",
+      activeMonthKey: MONTH_KEY,
+      breakfastEnabled: true,
+      memberUids: [MANAGER_UID],
+      monthlyManagers: { [MONTH_KEY]: "Tariq" },
+      createdAt: legacyNow,
+      updatedAt: legacyNow,
+    });
+    await db.collection("messes").doc(legacyMessId).collection("members").doc(MANAGER_UID).set({
+      uid: MANAGER_UID,
+      messId: legacyMessId,
+      name: "Tariq",
+      photoData: "data:image/jpeg;base64,abc",
+      mealActive: true,
+      joinedDateStr: DATE_STR,
+      memberUids: [MANAGER_UID],
+      createdAt: legacyNow,
+      updatedAt: legacyNow,
+    });
+    await db.collection("messes").doc(MESS_ID).collection("meals").doc(mealId).set({
+      messId: MESS_ID,
+      monthKey: MONTH_KEY,
+      dateStr: DATE_STR,
+      memberUid: MEMBER_UID,
+      memberName: "Nabil",
+      regularMeals: 1.0,
+      guestMeals: 0.0,
+      breakfastActive: true,
+      updatedByUid: MANAGER_UID,
+      memberUids: [MANAGER_UID, MEMBER_UID],
+      createdAt: legacyNow,
+      updatedAt: legacyNow,
+    });
+  });
+
+  // The manager can still update a legacy mess and a legacy meal record.
+  await assertSucceeds(
+    mgrDb.collection("messes").doc(legacyMessId).update({
+      activeMonthKey: "2026-12",
+      monthlyManagers: { [MONTH_KEY]: "Tariq", "2026-12": "Tariq" },
+      updatedAt: now,
+    })
+  );
+  const mealRef = mgrDb.collection("messes").doc(MESS_ID).collection("meals").doc(mealId);
+  await assertSucceeds(
+    mealRef.update({
+      regularMeals: 2.0,
+      guestMeals: 1.0,
+      halfMeals: 1.0,
+      memberName: "Nabil",
+      updatedByUid: MANAGER_UID,
+      memberUids: [MANAGER_UID, MEMBER_UID],
+      updatedAt: now,
+    })
+  );
+
+  // Half meals beyond the allowed range are rejected.
+  await assertFails(
+    mealRef.update({
+      halfMeals: 99.0,
+      updatedByUid: MANAGER_UID,
+      memberUids: [MANAGER_UID, MEMBER_UID],
+      updatedAt: now,
+    })
+  );
+});

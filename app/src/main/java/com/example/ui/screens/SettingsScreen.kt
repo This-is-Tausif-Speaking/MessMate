@@ -52,6 +52,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.BuildConfig
+import com.example.R
 import com.example.ui.MessDashboardData
 import com.example.ui.components.CleanCard
 import com.example.ui.components.MemberAvatar
@@ -70,6 +71,7 @@ import com.example.ui.theme.SuccessEmerald
 import com.example.ui.theme.SuccessSoft
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
+import androidx.compose.ui.res.stringResource
 
 @Composable
 fun SettingsScreen(
@@ -135,16 +137,16 @@ fun SettingsScreen(
                     onClick = onOpenMenu,
                     modifier = Modifier.testTag("settings_menu_button")
                 ) {
-                    Icon(Icons.Default.Menu, contentDescription = "Open menu", tint = SecondarySlate)
+                    Icon(Icons.Default.Menu, contentDescription = stringResource(R.string.open_menu), tint = SecondarySlate)
                 }
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Settings",
+                        text = stringResource(R.string.settings),
                         style = MaterialTheme.typography.headlineSmall,
                         color = TextPrimary
                     )
                     Text(
-                        text = "Profile, mess account & app version",
+                        text = stringResource(R.string.profile_mess_account_app_version),
                         style = MaterialTheme.typography.bodySmall,
                         color = TextSecondary
                     )
@@ -154,7 +156,7 @@ fun SettingsScreen(
 
         // Account & Profile Update Card
         item {
-            SectionHeader(title = "Account Profile")
+            SectionHeader(title = stringResource(R.string.account_profile))
             Spacer(modifier = Modifier.height(8.dp))
             CleanCard {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -169,7 +171,7 @@ fun SettingsScreen(
                             if (mess != null) {
                                 Spacer(modifier = Modifier.height(4.dp))
                                 StatusPill(
-                                    text = "${mess.name} • ${if (data.isAuthorizedManager) "Manager" else "Member"}",
+                                    text = stringResource(R.string.text_4, mess.name, if (data.isAuthorizedManager) "Manager" else "Member"),
                                     containerColor = if (data.isAuthorizedManager) SecondarySlateSoft else PrimaryCoralSoft,
                                     contentColor = if (data.isAuthorizedManager) SecondarySlate else PrimaryCoral
                                 )
@@ -188,7 +190,7 @@ fun SettingsScreen(
                     ) {
                         Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("Update Name & Profile Photo")
+                        Text(stringResource(R.string.update_name_profile_photo))
                     }
                 }
             }
@@ -196,7 +198,7 @@ fun SettingsScreen(
 
         // App Version & Update Box
         item {
-            SectionHeader(title = "App Version & Updates")
+            SectionHeader(title = stringResource(R.string.app_version_updates))
             Spacer(modifier = Modifier.height(8.dp))
             CleanCard {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -206,9 +208,9 @@ fun SettingsScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column {
-                            Text("Installed Version", style = MaterialTheme.typography.labelMedium, color = TextSecondary)
+                            Text(stringResource(R.string.installed_version), style = MaterialTheme.typography.labelMedium, color = TextSecondary)
                             Text(
-                                text = "v$installedName (Build $installedCode)",
+                                text = stringResource(R.string.v_build, installedName, installedCode),
                                 fontFamily = JetBrainsMonoFontFamily,
                                 fontWeight = FontWeight.SemiBold,
                                 style = MaterialTheme.typography.titleMedium,
@@ -218,13 +220,13 @@ fun SettingsScreen(
                         }
                         if (!hasUpdate) {
                             StatusPill(
-                                text = "Up to date",
+                                text = stringResource(R.string.up_to_date),
                                 containerColor = SuccessSoft,
                                 contentColor = SuccessEmerald
                             )
                         } else {
                             StatusPill(
-                                text = "Update ready",
+                                text = stringResource(R.string.update_ready),
                                 containerColor = PrimaryCoralSoft,
                                 contentColor = PrimaryCoral
                             )
@@ -252,14 +254,14 @@ fun SettingsScreen(
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Icon(
                                         imageVector = Icons.Default.SystemUpdate,
-                                        contentDescription = "New version available",
+                                        contentDescription = stringResource(R.string.new_version_available),
                                         tint = PrimaryCoral,
                                         modifier = Modifier.size(26.dp)
                                     )
                                     Spacer(modifier = Modifier.width(12.dp))
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
-                                            text = "New version available (v$latestVersionLabel • Build ${updateInfo.latestVersionCode})",
+                                            text = stringResource(R.string.new_version_available_v_build, latestVersionLabel, updateInfo.latestVersionCode),
                                             style = MaterialTheme.typography.titleSmall,
                                             fontWeight = FontWeight.Bold,
                                             color = PrimaryCoral
@@ -289,7 +291,7 @@ fun SettingsScreen(
                                         modifier = Modifier.size(18.dp)
                                     )
                                     Spacer(modifier = Modifier.width(8.dp))
-                                    Text("Download & Install Update", color = NeutralWhite)
+                                    Text(stringResource(R.string.download_install_update), color = NeutralWhite)
                                 }
                             }
                         }
@@ -312,7 +314,7 @@ fun SettingsScreen(
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(
-                                    text = "You are using the latest version of MessMate.",
+                                    text = stringResource(R.string.you_are_using_the_latest_version_of_messmate),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = TextSecondary
                                 )
@@ -339,15 +341,15 @@ fun SettingsScreen(
                                 color = PrimaryCoral
                             )
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text("Checking for Updates...")
+                            Text(stringResource(R.string.checking_for_updates))
                         } else {
                             Icon(
                                 imageVector = Icons.Default.Refresh,
-                                contentDescription = "Check for updates",
+                                contentDescription = stringResource(R.string.check_for_updates),
                                 modifier = Modifier.size(18.dp)
                             )
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text("Check for Updates")
+                            Text(stringResource(R.string.check_for_updates_2))
                         }
                     }
                 }
@@ -366,7 +368,7 @@ fun SettingsScreen(
             ) {
                 Icon(Icons.Default.Logout, contentDescription = null, tint = PrimaryCoral, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(8.dp))
-                Text("Sign Out", color = PrimaryCoral)
+                Text(stringResource(R.string.sign_out), color = PrimaryCoral)
             }
         }
     }
@@ -387,7 +389,7 @@ fun SettingsScreen(
             },
             title = {
                 Text(
-                    text = "Update Available (v$latestVersionLabel)",
+                    text = stringResource(R.string.update_available_v, latestVersionLabel),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold
                 )
@@ -395,20 +397,20 @@ fun SettingsScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = "Installed: v$installedName (Build $installedCode)\nLatest: v$latestVersionLabel (Build ${updateInfo.latestVersionCode})",
+                        text = stringResource(R.string.installed_v_build_latest_v_build, installedName, installedCode, latestVersionLabel, updateInfo.latestVersionCode),
                         fontFamily = JetBrainsMonoFontFamily,
                         style = MaterialTheme.typography.bodySmall,
                         color = SecondarySlate
                     )
                     if (updateInfo.releaseNotes.isNotBlank()) {
                         Text(
-                            text = "What's new: ${updateInfo.releaseNotes}",
+                            text = stringResource(R.string.what_s_new, updateInfo.releaseNotes),
                             style = MaterialTheme.typography.bodyMedium,
                             color = TextPrimary
                         )
                     }
                     Text(
-                        text = "Approve to automatically download the new update and launch the Android installer.",
+                        text = stringResource(R.string.approve_to_automatically_download_the_new_update_and_launch_the_android_installer),
                         style = MaterialTheme.typography.bodySmall,
                         color = TextSecondary
                     )
@@ -423,7 +425,7 @@ fun SettingsScreen(
                     colors = ButtonDefaults.buttonColors(containerColor = PrimaryCoral),
                     modifier = Modifier.testTag("approve_install_update_button")
                 ) {
-                    Text("Approve & Install", color = NeutralWhite)
+                    Text(stringResource(R.string.approve_install), color = NeutralWhite)
                 }
             },
             dismissButton = {
@@ -431,7 +433,7 @@ fun SettingsScreen(
                     onClick = { showUpdateApprovalDialog = false },
                     modifier = Modifier.testTag("dismiss_update_dialog_button")
                 ) {
-                    Text("Later", color = SecondarySlate)
+                    Text(stringResource(R.string.later), color = SecondarySlate)
                 }
             }
         )

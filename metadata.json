@@ -2,5 +2,5 @@
   "name": "MessMate",
   "description": "Shared meal management system for daily fractional meals, deposits, shopping costs, and monthly settlement reports.",
   "requestFramePermissions": [],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+  "majorCapabilities": []
 }

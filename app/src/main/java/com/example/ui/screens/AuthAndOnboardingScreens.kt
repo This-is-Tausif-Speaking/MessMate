@@ -79,6 +79,7 @@ import com.example.util.ImageUtils
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
 import kotlinx.coroutines.launch
+import androidx.compose.ui.res.stringResource
 
 @Composable
 fun RoleAuthScreen(
@@ -110,13 +111,13 @@ fun RoleAuthScreen(
             Spacer(modifier = Modifier.height(20.dp))
 
             Text(
-                text = "MessMate",
+                text = stringResource(R.string.app_name),
                 style = MaterialTheme.typography.displaySmall,
                 color = SecondarySlate
             )
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = "Daily meals, shared bazaar costs & automated monthly settlement",
+                text = stringResource(R.string.daily_meals_shared_bazaar_costs_automated_monthly_settlement),
                 style = MaterialTheme.typography.bodyMedium,
                 color = TextSecondary,
                 textAlign = TextAlign.Center
@@ -127,7 +128,7 @@ fun RoleAuthScreen(
             CleanCard {
                 Column(modifier = Modifier.padding(18.dp)) {
                     Text(
-                        text = "Choose Login Portal",
+                        text = stringResource(R.string.choose_login_portal),
                         style = MaterialTheme.typography.titleMedium,
                         color = TextPrimary
                     )
@@ -138,8 +139,8 @@ fun RoleAuthScreen(
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         RoleChoiceChip(
-                            title = "User Login",
-                            subtitle = "View ledger & request meals",
+                            title = stringResource(R.string.user_login),
+                            subtitle = stringResource(R.string.view_ledger_request_meals),
                             icon = Icons.Default.Person,
                             selected = selectedRole == LoginRole.USER,
                             onClick = { onSelectRole(LoginRole.USER) },
@@ -148,8 +149,8 @@ fun RoleAuthScreen(
                                 .testTag("role_user_login_tab")
                         )
                         RoleChoiceChip(
-                            title = "Manager Login",
-                            subtitle = "Admin & monthly controls",
+                            title = stringResource(R.string.manager_login),
+                            subtitle = stringResource(R.string.admin_monthly_controls),
                             icon = Icons.Default.AdminPanelSettings,
                             selected = selectedRole == LoginRole.MANAGER,
                             onClick = { onSelectRole(LoginRole.MANAGER) },
@@ -260,7 +261,7 @@ private fun ClipHeroIllustration() {
     ) {
         Image(
             painter = painterResource(id = R.drawable.img_mess_hero_1796042399821),
-            contentDescription = "MessMate shared dining and expense illustration",
+            contentDescription = stringResource(R.string.messmate_shared_dining_and_expense_illustration),
             modifier = Modifier
                 .fillMaxWidth()
                 .height(176.dp),
@@ -352,13 +353,13 @@ fun ProfileSetupScreen(
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Text(
-                    text = "Complete Your Profile",
+                    text = stringResource(R.string.complete_your_profile),
                     style = MaterialTheme.typography.headlineSmall,
                     color = TextPrimary
                 )
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = "Name and profile photo are required so the Mess Manager can identify your account immediately.",
+                    text = stringResource(R.string.name_and_profile_photo_are_required_so_the_mess_manager_can_identify_your_account_immediately),
                     style = MaterialTheme.typography.bodySmall,
                     color = TextSecondary,
                     textAlign = TextAlign.Center
@@ -388,7 +389,7 @@ fun ProfileSetupScreen(
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
                                 imageVector = Icons.Default.CameraAlt,
-                                contentDescription = "Pick photo",
+                                contentDescription = stringResource(R.string.pick_photo),
                                 tint = NeutralWhite,
                                 modifier = Modifier.size(18.dp)
                             )
@@ -415,7 +416,7 @@ fun ProfileSetupScreen(
                         name = it
                         validationError = null
                     },
-                    label = { Text("Your Full Name *") },
+                    label = { Text(stringResource(R.string.your_full_name)) },
                     singleLine = true,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -424,7 +425,7 @@ fun ProfileSetupScreen(
 
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
-                    text = "Gmail: ${currentUser?.email.orEmpty()}",
+                    text = stringResource(R.string.gmail, currentUser?.email.orEmpty()),
                     style = MaterialTheme.typography.bodySmall,
                     color = TextSecondary,
                     modifier = Modifier.fillMaxWidth()
@@ -460,7 +461,7 @@ fun ProfileSetupScreen(
                     if (isBusy) {
                         CircularProgressIndicator(modifier = Modifier.size(20.dp), color = NeutralWhite, strokeWidth = 2.dp)
                     } else {
-                        Text("Save & Continue")
+                        Text(stringResource(R.string.save_continue))
                     }
                 }
 
@@ -469,7 +470,7 @@ fun ProfileSetupScreen(
                     onClick = onSignOut,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text("Sign Out")
+                    Text(stringResource(R.string.sign_out))
                 }
             }
         }
@@ -519,7 +520,7 @@ fun MessOnboardingScreen(
                         )
                     }
                     OutlinedButton(onClick = onSignOut) {
-                        Text("Sign Out")
+                        Text(stringResource(R.string.sign_out))
                     }
                 }
             }
@@ -530,11 +531,11 @@ fun MessOnboardingScreen(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.Default.RestaurantMenu, contentDescription = null, tint = PrimaryCoral)
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text("Create a New Mess", style = MaterialTheme.typography.titleLarge, color = TextPrimary)
+                            Text(stringResource(R.string.create_a_new_mess), style = MaterialTheme.typography.titleLarge, color = TextPrimary)
                         }
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
-                            text = "Start a shared cloud mess as this month's Manager. You will receive an invite code for roommates to join.",
+                            text = stringResource(R.string.start_a_shared_cloud_mess_as_this_month_s_manager_you_will_receive_an_invite_code_for_roommates_to_join),
                             style = MaterialTheme.typography.bodySmall,
                             color = TextSecondary
                         )
@@ -542,8 +543,8 @@ fun MessOnboardingScreen(
                         OutlinedTextField(
                             value = messName,
                             onValueChange = { messName = it },
-                            label = { Text("Mess / Flat Name") },
-                            placeholder = { Text("e.g., Green Villa Mess") },
+                            label = { Text(stringResource(R.string.mess_flat_name)) },
+                            placeholder = { Text(stringResource(R.string.e_g_green_villa_mess)) },
                             singleLine = true,
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -560,7 +561,7 @@ fun MessOnboardingScreen(
                             shape = RoundedCornerShape(14.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = SecondarySlate)
                         ) {
-                            Text("Create Mess as Manager")
+                            Text(stringResource(R.string.create_mess_as_manager))
                         }
                     }
                 }
@@ -568,19 +569,19 @@ fun MessOnboardingScreen(
                 CleanCard(containerColor = SecondarySlateSoft) {
                     Column(modifier = Modifier.padding(16.dp)) {
                         Text(
-                            text = "Looking to join an existing mess?",
+                            text = stringResource(R.string.looking_to_join_an_existing_mess),
                             style = MaterialTheme.typography.titleSmall,
                             color = TextPrimary
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = "Switch to User Login to join an existing mess with a roommate's invite code.",
+                            text = stringResource(R.string.switch_to_user_login_to_join_an_existing_mess_with_a_roommate_s_invite_code),
                             style = MaterialTheme.typography.bodySmall,
                             color = TextSecondary
                         )
                         Spacer(modifier = Modifier.height(10.dp))
                         OutlinedButton(onClick = onSwitchToUserLogin) {
-                            Text("Switch to User Login")
+                            Text(stringResource(R.string.switch_to_user_login))
                         }
                     }
                 }
@@ -590,11 +591,11 @@ fun MessOnboardingScreen(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.Default.GroupAdd, contentDescription = null, tint = PrimaryCoral)
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text("Join Your Mess", style = MaterialTheme.typography.titleLarge, color = TextPrimary)
+                            Text(stringResource(R.string.join_your_mess), style = MaterialTheme.typography.titleLarge, color = TextPrimary)
                         }
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
-                            text = "Enter the 6-character Invite Code from your Mess Manager. Your name and photo will appear on the Manager Dashboard immediately.",
+                            text = stringResource(R.string.enter_the_6_character_invite_code_from_your_mess_manager_your_name_and_photo_will_appear_on_the_manager_dashboard_immediately),
                             style = MaterialTheme.typography.bodySmall,
                             color = TextSecondary
                         )
@@ -602,8 +603,8 @@ fun MessOnboardingScreen(
                         OutlinedTextField(
                             value = inviteCode,
                             onValueChange = { inviteCode = it.uppercase().take(10) },
-                            label = { Text("Mess Invite Code") },
-                            placeholder = { Text("e.g., AB4K92") },
+                            label = { Text(stringResource(R.string.mess_invite_code)) },
+                            placeholder = { Text(stringResource(R.string.e_g_ab4k92)) },
                             singleLine = true,
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -620,7 +621,7 @@ fun MessOnboardingScreen(
                             shape = RoundedCornerShape(14.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = PrimaryCoral)
                         ) {
-                            Text("Join Mess")
+                            Text(stringResource(R.string.join_mess))
                         }
                     }
                 }
@@ -657,21 +658,21 @@ fun RoleAccessBlockedScreen(
                 ) {
                     Icon(
                         imageVector = Icons.Default.Lock,
-                        contentDescription = "Manager access restricted",
+                        contentDescription = stringResource(R.string.manager_access_restricted),
                         tint = DangerCrimson,
                         modifier = Modifier.size(30.dp)
                     )
                 }
                 Spacer(modifier = Modifier.height(16.dp))
                 Text(
-                    text = "Manager Login Restricted",
+                    text = stringResource(R.string.manager_login_restricted),
                     style = MaterialTheme.typography.headlineSmall,
                     color = TextPrimary,
                     textAlign = TextAlign.Center
                 )
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
-                    text = "Only the active Mess Manager ($activeManagerName) for \"$messName\" can enter via Manager Login. All other members must use User Login unless Admin control is transferred to them.",
+                    text = stringResource(R.string.only_the_active_mess_manager_for_can_enter_via_manager_login_all_other_members_must_use_user_login_unless_admin_control_is_transferred_to_them, activeManagerName, messName),
                     style = MaterialTheme.typography.bodyMedium,
                     color = TextSecondary,
                     textAlign = TextAlign.Center
@@ -688,7 +689,7 @@ fun RoleAccessBlockedScreen(
                 ) {
                     Icon(Icons.Default.CheckCircle, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Continue in User Mode")
+                    Text(stringResource(R.string.continue_in_user_mode))
                 }
                 Spacer(modifier = Modifier.height(10.dp))
                 OutlinedButton(
@@ -697,7 +698,7 @@ fun RoleAccessBlockedScreen(
                         .fillMaxWidth()
                         .height(48.dp)
                 ) {
-                    Text("Sign Out & Switch Gmail")
+                    Text(stringResource(R.string.sign_out_switch_gmail))
                 }
             }
         }

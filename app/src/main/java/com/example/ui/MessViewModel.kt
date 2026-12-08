@@ -16,6 +16,7 @@ import com.example.data.MemberMonthlyLedger
 import com.example.data.MessMember
 import com.example.data.MessRepository
 import com.example.data.MessWorkspace
+import com.example.data.MonthRecords
 import com.example.data.MonthReview
 import com.example.data.MonthlySummary
 import com.example.data.PublishedMonthReport
@@ -26,7 +27,11 @@ import com.example.data.UserProfile
 import com.example.util.Formatters
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -35,11 +40,15 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.distinctUntilChangedBy
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 sealed interface MessUiState {
@@ -69,6 +78,10 @@ data class MessDashboardData(
     val allMealRequests: List<MealRequest>,
     val alerts: List<BalanceAlert>,
     val activeMonthReviews: List<MonthReview>,
+    /** The signed-in member's meal status as of today (derived from approved requests). */
+    val currentMemberMealActive: Boolean = true,
+    /** Every member's meal status as of [selectedDateStr], keyed by uid. */
+    val memberMealActiveOnSelectedDate: Map<String, Boolean> = emptyMap(),
     val appUpdateInfo: AppUpdateInfo? = null
 )
 
@@ -86,6 +99,9 @@ class MessViewModel(
 
     private val _isCheckingUpdates = MutableStateFlow(false)
     val isCheckingUpdates: StateFlow<Boolean> = _isCheckingUpdates.asStateFlow()
+
+    private val _isLoadingHistory = MutableStateFlow(false)
+    val isLoadingHistory: StateFlow<Boolean> = _isLoadingHistory.asStateFlow()
 
     private val _remoteReleaseUpdate = MutableStateFlow<AppUpdateInfo?>(null)
 
@@ -131,15 +147,13 @@ class MessViewModel(
     private data class MessBundle(
         val mess: MessWorkspace,
         val members: List<MessMember>,
-        val deposits: List<DepositEntry>,
-        val shopping: List<ShoppingEntry>,
-        val meals: List<DailyMealEntry>,
         val requests: List<MealRequest>,
         val alerts: List<BalanceAlert>,
         val reports: List<PublishedMonthReport>,
         val cachedReports: List<PublishedMonthReport>
     )
 
+    // Small collections that are cheap to keep live for the whole mess.
     private val messBundleFlow: Flow<Result<MessBundle?>> =
         activeMessFlow.flatMapLatest { messRes ->
             if (messRes.isFailure) {
@@ -150,37 +164,25 @@ class MessViewModel(
                     flowOf(Result.success(null))
                 } else {
                     val mFlow = repository.observeMembers(mess.id).unwrapFirestoreError("MessVM_Members")
-                    val dFlow = repository.observeDeposits(mess.id).unwrapFirestoreError("MessVM_Deposits")
-                    val sFlow = repository.observeShopping(mess.id).unwrapFirestoreError("MessVM_Shopping")
-                    val mlFlow = repository.observeMeals(mess.id).unwrapFirestoreError("MessVM_Meals")
                     val rFlow = repository.observeMealRequests(mess.id).unwrapFirestoreError("MessVM_Requests")
                     val aFlow = repository.observeAlerts(mess.id).unwrapFirestoreError("MessVM_Alerts")
                     val repFlow = repository.observeMonthReports(mess.id).unwrapFirestoreError("MessVM_Reports")
                     val cacheFlow = repository.observeCachedMonths(mess.id).map { Result.success(it) }
 
-                    val part1 = combine(mFlow, dFlow, sFlow, mlFlow) { a, b, c, d ->
-                        listOf(a, b, c, d)
-                    }
-                    val part2 = combine(rFlow, aFlow, repFlow, cacheFlow) { e, f, g, h ->
-                        listOf(e, f, g, h)
-                    }
-                    combine(part1, part2) { p1, p2 ->
-                        val firstErr = (p1 + p2).firstOrNull { it.isFailure }?.exceptionOrNull()
+                    combine(mFlow, rFlow, aFlow, repFlow, cacheFlow) { members, requests, alerts, reports, cached ->
+                        val firstErr = listOf(members, requests, alerts, reports, cached)
+                            .firstOrNull { it.isFailure }?.exceptionOrNull()
                         if (firstErr != null) {
                             Result.failure(firstErr)
                         } else {
-                            @Suppress("UNCHECKED_CAST")
                             Result.success(
                                 MessBundle(
                                     mess = mess,
-                                    members = p1[0].getOrNull() as List<MessMember>,
-                                    deposits = p1[1].getOrNull() as List<DepositEntry>,
-                                    shopping = p1[2].getOrNull() as List<ShoppingEntry>,
-                                    meals = p1[3].getOrNull() as List<DailyMealEntry>,
-                                    requests = p2[0].getOrNull() as List<MealRequest>,
-                                    alerts = p2[1].getOrNull() as List<BalanceAlert>,
-                                    reports = p2[2].getOrNull() as List<PublishedMonthReport>,
-                                    cachedReports = p2[3].getOrNull() as List<PublishedMonthReport>
+                                    members = members.getOrNull().orEmpty(),
+                                    requests = requests.getOrNull().orEmpty(),
+                                    alerts = alerts.getOrNull().orEmpty(),
+                                    reports = reports.getOrNull().orEmpty(),
+                                    cachedReports = cached.getOrNull().orEmpty()
                                 )
                             )
                         }
@@ -188,6 +190,55 @@ class MessViewModel(
                 }
             }
         }
+
+    // The big collections are only observed live for the selected month. Keyed on the mess id
+    // (not the whole document) so unrelated mess updates never restart the listeners.
+    private data class MonthTarget(
+        val error: Throwable?,
+        val messId: String?,
+        val monthKey: String
+    )
+
+    private val monthTargetFlow: Flow<MonthTarget> =
+        combine(activeMessFlow, _selectedMonthKey) { messRes, monthKey ->
+            MonthTarget(messRes.exceptionOrNull(), messRes.getOrNull()?.id, monthKey)
+        }.distinctUntilChanged()
+
+    private val liveMonthFlow: Flow<Result<MonthRecords>> =
+        monthTargetFlow.flatMapLatest { target ->
+            val messId = target.messId
+            when {
+                target.error != null -> flowOf(Result.failure(target.error))
+                messId == null -> flowOf(
+                    Result.success(MonthRecords(target.monthKey, emptyList(), emptyList(), emptyList()))
+                )
+                else -> {
+                    val dFlow = repository.observeDeposits(messId, target.monthKey).unwrapFirestoreError("MessVM_Deposits")
+                    val sFlow = repository.observeShopping(messId, target.monthKey).unwrapFirestoreError("MessVM_Shopping")
+                    val mlFlow = repository.observeMeals(messId, target.monthKey).unwrapFirestoreError("MessVM_Meals")
+                    combine(dFlow, sFlow, mlFlow) { deposits, shopping, meals ->
+                        val firstErr = listOf(deposits, shopping, meals)
+                            .firstOrNull { it.isFailure }?.exceptionOrNull()
+                        if (firstErr != null) {
+                            Result.failure(firstErr)
+                        } else {
+                            Result.success(
+                                MonthRecords(
+                                    monthKey = target.monthKey,
+                                    deposits = deposits.getOrNull().orEmpty(),
+                                    shopping = shopping.getOrNull().orEmpty(),
+                                    meals = meals.getOrNull().orEmpty()
+                                )
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+    // Every month that has been loaded in this session (live month + months fetched for history).
+    private val monthRecords = MutableStateFlow<Map<String, MonthRecords>>(emptyMap())
+    private val monthError = MutableStateFlow<Throwable?>(null)
 
     private val reviewsFlow: Flow<Result<List<MonthReview>>> =
         combine(activeMessFlow, _selectedMonthKey) { messRes, monthKey ->
@@ -206,22 +257,46 @@ class MessViewModel(
             .maxByOrNull { it.latestVersionCode }
     }.onStart { emit(null) }
 
+    private data class AuxState(
+        val monthRecords: Map<String, MonthRecords>,
+        val monthError: Throwable?,
+        val reviews: Result<List<MonthReview>>,
+        val monthKey: String,
+        val dateStr: String,
+        val appUpdate: AppUpdateInfo?
+    )
+
+    private val auxFlow: Flow<AuxState> = combine(
+        monthRecords,
+        monthError,
+        reviewsFlow,
+        combine(_selectedMonthKey, _selectedDateStr, appUpdateFlow) { m, d, upd -> Triple(m, d, upd) }
+    ) { records, error, reviews, (monthKey, dateStr, appUpdate) ->
+        AuxState(records, error, reviews, monthKey, dateStr, appUpdate)
+    }
+
     val uiState: StateFlow<MessUiState> = combine(
         rolePreferences.selectedRoleFlow,
         profileFlow,
         messBundleFlow,
-        reviewsFlow,
-        combine(_selectedMonthKey, _selectedDateStr, appUpdateFlow) { m, d, upd -> Triple(m, d, upd) }
-    ) { role, profileRes, bundleRes, reviewsRes, (monthKey, dateStr, appUpdate) ->
+        auxFlow
+    ) { role, profileRes, bundleRes, aux ->
         if (profileRes.isFailure) {
             return@combine MessUiState.Error(profileRes.exceptionOrNull()?.message ?: "Failed to load profile")
         }
         if (bundleRes.isFailure) {
             return@combine MessUiState.Error(bundleRes.exceptionOrNull()?.message ?: "Failed to load mess data")
         }
+        val monthLoadError = aux.monthError
+        if (monthLoadError != null) {
+            return@combine MessUiState.Error(monthLoadError.message ?: "Failed to load month data")
+        }
         val profile = profileRes.getOrNull()
         val bundle = bundleRes.getOrNull()
-        val reviews = reviewsRes.getOrNull().orEmpty()
+        val reviews = aux.reviews.getOrNull().orEmpty()
+        val monthKey = aux.monthKey
+        val dateStr = aux.dateStr
+        val appUpdate = aux.appUpdate
 
         if (bundle == null) {
             return@combine MessUiState.Ready(
@@ -256,12 +331,10 @@ class MessViewModel(
         val roleMismatchBlocked = (role == LoginRole.MANAGER && !isManagerUid)
         val isAuthorizedManager = (role == LoginRole.MANAGER && isManagerUid)
 
-        // Build summaries across all months (live Firestore + cached fallback)
+        // Build summaries across all known months (loaded live data + published + cached fallback)
         val allMonthKeys = (
             listOf(monthKey, mess.activeMonthKey, Formatters.currentMonthKey()) +
-                bundle.deposits.map { it.monthKey } +
-                bundle.shopping.map { it.monthKey } +
-                bundle.meals.map { it.monthKey } +
+                aux.monthRecords.values.filter { it.hasData }.map { it.monthKey } +
                 bundle.reports.map { it.monthKey } +
                 bundle.cachedReports.map { it.monthKey }
             ).filter { it.isNotBlank() }.distinct().sortedDescending()
@@ -271,9 +344,7 @@ class MessViewModel(
                 monthKey = mKey,
                 mess = mess,
                 members = bundle.members,
-                deposits = bundle.deposits,
-                shopping = bundle.shopping,
-                meals = bundle.meals,
+                records = aux.monthRecords[mKey],
                 published = bundle.reports.firstOrNull { it.monthKey == mKey },
                 cached = bundle.cachedReports.firstOrNull { it.monthKey == mKey }
             )
@@ -282,13 +353,12 @@ class MessViewModel(
         val selectedSummary = allSummaries.firstOrNull { it.monthKey == monthKey }
             ?: allSummaries.firstOrNull()
 
-        val monthDeposits = bundle.deposits
-            .filter { it.monthKey == monthKey }
+        val selectedRecords = aux.monthRecords[monthKey]
+        val monthDeposits = selectedRecords?.deposits.orEmpty()
             .sortedByDescending { it.createdAt?.toDate()?.time ?: 0L }
-        val monthShopping = bundle.shopping
-            .filter { it.monthKey == monthKey }
+        val monthShopping = selectedRecords?.shopping.orEmpty()
             .sortedByDescending { it.createdAt?.toDate()?.time ?: 0L }
-        val monthMeals = bundle.meals.filter { it.monthKey == monthKey }
+        val monthMeals = selectedRecords?.meals.orEmpty()
 
         val txs = (
             monthDeposits.map { TransactionItem.DepositTx(it) } +
@@ -309,6 +379,15 @@ class MessViewModel(
             compareByDescending<MessMember> { it.uid == mess.activeManagerUid }
                 .thenBy { it.name.lowercase() }
         )
+
+        val today = Formatters.currentDateStr()
+        val memberStatusOnSelectedDate = sortedMembers.associate { member ->
+            member.uid to isMealActiveOn(member, dateStr, bundle.requests)
+        }
+        val currentMemberActive = sortedMembers
+            .firstOrNull { it.uid == currentUserId }
+            ?.let { isMealActiveOn(it, today, bundle.requests) }
+            ?: true
 
         MessUiState.Ready(
             MessDashboardData(
@@ -332,10 +411,12 @@ class MessViewModel(
                 allMealRequests = allRequestsSorted,
                 alerts = alertsSorted,
                 activeMonthReviews = reviews,
+                currentMemberMealActive = currentMemberActive,
+                memberMealActiveOnSelectedDate = memberStatusOnSelectedDate,
                 appUpdateInfo = appUpdate
             )
         )
-    }.stateIn(
+    }.flowOn(Dispatchers.Default).stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(0L),
         initialValue = MessUiState.Loading
@@ -343,56 +424,101 @@ class MessViewModel(
 
     init {
         checkForUpdatesInternal(notifyUser = false)
-        // Keep subcollection memberUids synced when new users join & cache monthly snapshots locally
+
+        // Keep the selected month's live data in the in-memory month store.
         viewModelScope.launch {
-            uiState.collect { state ->
-                if (state is MessUiState.Ready) {
-                    val data = state.data
-                    val mess = data.mess ?: return@collect
-                    if (data.isAuthorizedManager) {
-                        repository.syncMemberUidsAcrossMess(mess)
-                    }
-                    data.activeMonthSummary?.let { summary ->
-                        if (summary.totalDeposits > 0 || summary.totalShoppingCost > 0 || summary.totalMeals > 0) {
-                            repository.cacheMonthSummary(
-                                messId = mess.id,
-                                summary = summary,
-                                managerUid = mess.activeManagerUid,
-                                isPublished = summary.publishedReport != null
-                            )
-                        }
-                    }
+            liveMonthFlow.collect { res ->
+                val records = res.getOrNull()
+                if (records != null) {
+                    monthError.value = null
+                    monthRecords.update { current -> current + (records.monthKey to records) }
+                } else {
+                    monthError.value = res.exceptionOrNull()
                 }
             }
         }
+
+        // Roll the mess's active month forward so each month records who managed it.
+        viewModelScope.launch {
+            uiState
+                .map { state -> (state as? MessUiState.Ready)?.data }
+                .filterNotNull()
+                .distinctUntilChangedBy { Triple(it.mess?.id, it.mess?.activeMonthKey, it.isAuthorizedManager) }
+                .collect { data ->
+                    val mess = data.mess ?: return@collect
+                    if (!data.isAuthorizedManager) return@collect
+                    val currentMonth = Formatters.currentMonthKey()
+                    if (mess.activeMonthKey != currentMonth) {
+                        repository.setActiveMonth(mess, currentMonth)
+                    }
+                }
+        }
+
+        // Cache a snapshot of the selected month locally (only when something actually changed).
+        viewModelScope.launch {
+            uiState
+                .map { state ->
+                    val data = (state as? MessUiState.Ready)?.data
+                    val mess = data?.mess
+                    val summary = data?.activeMonthSummary
+                    if (mess != null && summary != null) mess to summary else null
+                }
+                .filterNotNull()
+                .distinctUntilChangedBy { it.second }
+                .collect { (mess, summary) ->
+                    if (summary.totalDeposits > 0.0 || summary.totalShoppingCost > 0.0 || summary.totalMeals > 0.0) {
+                        repository.cacheMonthSummary(
+                            messId = mess.id,
+                            summary = summary,
+                            managerUid = mess.activeManagerUid,
+                            isPublished = summary.publishedReport != null
+                        )
+                    }
+                }
+        }
+    }
+
+    /**
+     * A member's meal status on [dateStr], derived from their approved ON/OFF requests.
+     * Falls back to the stored flag when the member has never had a request approved.
+     */
+    private fun isMealActiveOn(member: MessMember, dateStr: String, requests: List<MealRequest>): Boolean {
+        val approved = requests.filter {
+            it.requesterUid == member.uid && it.statusEnum == MealRequestStatus.APPROVED
+        }
+        if (approved.isEmpty()) return member.mealActive
+        val inEffect = approved.filter { it.effectiveDateStr.isNotBlank() && it.effectiveDateStr <= dateStr }
+        val latest = inEffect.maxWithOrNull(
+            compareBy<MealRequest> { it.effectiveDateStr }.thenBy { it.createdAt?.toDate()?.time ?: 0L }
+        ) ?: return true
+        return latest.actionEnum == MealRequestAction.ON
     }
 
     private fun buildMonthlySummary(
         monthKey: String,
         mess: MessWorkspace,
         members: List<MessMember>,
-        deposits: List<DepositEntry>,
-        shopping: List<ShoppingEntry>,
-        meals: List<DailyMealEntry>,
+        records: MonthRecords?,
         published: PublishedMonthReport?,
         cached: PublishedMonthReport?
     ): MonthlySummary {
-        val mDeposits = deposits.filter { it.monthKey == monthKey }
-        val mShopping = shopping.filter { it.monthKey == monthKey }
-        val mMeals = meals.filter { it.monthKey == monthKey }
+        val mDeposits = records?.deposits.orEmpty()
+        val mShopping = records?.shopping.orEmpty()
+        val mMeals = records?.meals.orEmpty()
 
         val hasLiveRecords = mDeposits.isNotEmpty() || mShopping.isNotEmpty() || mMeals.isNotEmpty()
-        if (!hasLiveRecords && (published != null || cached != null)) {
-            val source = published ?: cached!!
-            val ledgers = source.memberSummaries.map { s ->
+        val fallback = published ?: cached
+        if (!hasLiveRecords && fallback != null) {
+            val ledgers = fallback.memberSummaries.map { s ->
                 val memberObj = members.firstOrNull { it.uid == s.uid }
                     ?: MessMember(uid = s.uid, messId = mess.id, name = s.name)
-                val regMeals = if (s.regularMeals > 0.0 || s.guestMeals > 0.0) s.regularMeals else s.meals
+                val hasBreakdown = s.regularMeals > 0.0 || s.guestMeals > 0.0 || s.halfMeals > 0.0
                 MemberMonthlyLedger(
                     member = memberObj,
                     totalPaid = s.paid,
-                    regularMeals = regMeals,
+                    regularMeals = if (hasBreakdown) s.regularMeals else s.meals,
                     guestMeals = s.guestMeals,
+                    halfMeals = s.halfMeals,
                     totalMeals = s.meals,
                     mealCost = s.cost,
                     netBalance = s.net,
@@ -402,20 +528,20 @@ class MessViewModel(
             }
             return MonthlySummary(
                 monthKey = monthKey,
-                managerName = source.managerName,
-                totalDeposits = source.totalDeposits,
-                totalShoppingCost = source.totalShoppingCost,
-                remainingMessBalance = source.totalDeposits - source.totalShoppingCost,
-                totalMeals = source.totalMeals,
-                mealRate = source.mealRate,
+                managerName = fallback.managerName,
+                totalDeposits = fallback.totalDeposits,
+                totalShoppingCost = fallback.totalShoppingCost,
+                remainingMessBalance = Formatters.round2(fallback.totalDeposits - fallback.totalShoppingCost),
+                totalMeals = fallback.totalMeals,
+                mealRate = fallback.mealRate,
                 memberLedgers = ledgers,
                 publishedReport = published ?: cached,
                 isFromLocalCache = (published == null && cached != null)
             )
         }
 
-        val totalDeposits = mDeposits.sumOf { it.amount }
-        val totalShopping = mShopping.sumOf { it.amount }
+        val totalDeposits = Formatters.round2(mDeposits.sumOf { it.amount })
+        val totalShopping = Formatters.round2(mShopping.sumOf { it.amount })
         val totalMeals = mMeals.sumOf { it.totalDayMeals }
         val mealRate = if (totalMeals > 0.0) totalShopping / totalMeals else 0.0
 
@@ -424,17 +550,20 @@ class MessViewModel(
                 .sortedByDescending { it.dateStr }
             val memMeals = mMeals.filter { it.memberUid == member.uid }
                 .sortedByDescending { it.dateStr }
-            val paid = memDeposits.sumOf { it.amount }
+            val paid = Formatters.round2(memDeposits.sumOf { it.amount })
             val reg = memMeals.sumOf { it.regularMeals }
             val guest = memMeals.sumOf { it.guestMeals }
-            val totalMemMeals = reg + guest
-            val cost = totalMemMeals * mealRate
-            val net = paid - cost
+            val half = memMeals.sumOf { it.halfMeals }
+            val totalMemMeals = reg + guest + half * 0.5
+            // Round each member's cost to paisa so the ledger never shows sub-paisa noise.
+            val cost = Formatters.round2(totalMemMeals * mealRate)
+            val net = Formatters.round2(paid - cost)
             MemberMonthlyLedger(
                 member = member,
                 totalPaid = paid,
                 regularMeals = reg,
                 guestMeals = guest,
+                halfMeals = half,
                 totalMeals = totalMemMeals,
                 mealCost = cost,
                 netBalance = net,
@@ -452,7 +581,7 @@ class MessViewModel(
             managerName = managerName,
             totalDeposits = totalDeposits,
             totalShoppingCost = totalShopping,
-            remainingMessBalance = totalDeposits - totalShopping,
+            remainingMessBalance = Formatters.round2(totalDeposits - totalShopping),
             totalMeals = totalMeals,
             mealRate = mealRate,
             memberLedgers = ledgers,
@@ -467,9 +596,8 @@ class MessViewModel(
     }
 
     private fun checkForUpdatesInternal(notifyUser: Boolean) {
-        if (_isCheckingUpdates.value) return
+        if (!_isCheckingUpdates.compareAndSet(false, true)) return
         viewModelScope.launch {
-            _isCheckingUpdates.value = true
             try {
                 val remote = repository.fetchLatestGitHubUpdateInfo()
                 if (remote != null) {
@@ -518,6 +646,58 @@ class MessViewModel(
         _selectedDateStr.value = dateStr
     }
 
+    /**
+     * Loads earlier months once, so the history list stays complete without keeping every
+     * month on a live listener. Months that are already loaded, published or cached are skipped.
+     */
+    fun loadEarlierMonths() {
+        if (!_isLoadingHistory.compareAndSet(false, true)) return
+        val data = (uiState.value as? MessUiState.Ready)?.data
+        val mess = data?.mess
+        if (data == null || mess == null) {
+            _isLoadingHistory.value = false
+            return
+        }
+        val known = monthRecords.value.keys
+        val summarized = data.allMonthSummaries
+            .filter { it.totalDeposits > 0.0 || it.totalShoppingCost > 0.0 || it.totalMeals > 0.0 }
+            .map { it.monthKey }
+            .toSet()
+        val currentMonth = Formatters.currentMonthKey()
+        val candidates = (1..HISTORY_MONTHS_BACK)
+            .map { Formatters.shiftMonthKey(currentMonth, -it) }
+            .filter { it !in known && it !in summarized }
+        if (candidates.isEmpty()) {
+            _isLoadingHistory.value = false
+            return
+        }
+        viewModelScope.launch {
+            try {
+                for (chunk in candidates.chunked(HISTORY_FETCH_CONCURRENCY)) {
+                    coroutineScope {
+                        chunk.map { monthKey ->
+                            async {
+                                val records = try {
+                                    repository.fetchMonthRecords(mess.id, monthKey)
+                                } catch (e: CancellationException) {
+                                    throw e
+                                } catch (e: Exception) {
+                                    Log.w("MessVM_History", "Could not load $monthKey", e)
+                                    null
+                                }
+                                if (records != null) {
+                                    monthRecords.update { current -> current + (monthKey to records) }
+                                }
+                            }
+                        }.awaitAll()
+                    }
+                }
+            } finally {
+                _isLoadingHistory.value = false
+            }
+        }
+    }
+
     fun saveProfile(displayName: String, photoData: String) {
         runAction("Profile saved") {
             repository.saveUserProfile(displayName, photoData)
@@ -537,13 +717,6 @@ class MessViewModel(
         val profile = data.userProfile ?: return
         runAction("Joined mess! Your profile is now live on the Manager Dashboard.") {
             repository.joinMessByInviteCode(inviteCode, profile.displayName, profile.photoData).map { }
-        }
-    }
-
-    fun toggleBreakfast(enabled: Boolean) {
-        val mess = (uiState.value as? MessUiState.Ready)?.data?.mess ?: return
-        runAction(if (enabled) "Breakfast enabled" else "Breakfast turned off") {
-            repository.toggleBreakfast(mess.id, enabled)
         }
     }
 
@@ -581,7 +754,8 @@ class MessViewModel(
         dateStr: String,
         member: MessMember,
         regularMeals: Double,
-        guestMeals: Double
+        guestMeals: Double,
+        halfMeals: Double
     ) {
         val data = (uiState.value as? MessUiState.Ready)?.data ?: return
         val mess = data.mess ?: return
@@ -593,7 +767,7 @@ class MessViewModel(
                 member = member,
                 regularMeals = regularMeals,
                 guestMeals = guestMeals,
-                breakfastActive = mess.breakfastEnabled,
+                halfMeals = halfMeals,
                 memberUids = mess.memberUids
             )
         }
@@ -702,5 +876,10 @@ class MessViewModel(
                 _isBusy.value = false
             }
         }
+    }
+
+    private companion object {
+        const val HISTORY_MONTHS_BACK = 24
+        const val HISTORY_FETCH_CONCURRENCY = 3
     }
 }

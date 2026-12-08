@@ -45,12 +45,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.R
 import com.example.ui.MessDashboardData
 import com.example.data.MessMember
 import com.example.ui.components.CleanCard
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.MetricCard
 import com.example.ui.components.SectionHeader
+import com.example.ui.theme.DangerCrimson
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.NeutralCanvas
 import com.example.ui.theme.NeutralWhite
@@ -62,6 +64,7 @@ import com.example.ui.theme.SecondarySlateSoft
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import com.example.util.Formatters
+import androidx.compose.ui.res.stringResource
 
 @Composable
 fun ShoppingScreen(
@@ -72,6 +75,7 @@ fun ShoppingScreen(
 ) {
     val summary = data.activeMonthSummary ?: return
     var showAddDialog by remember { mutableStateOf(false) }
+    var pendingDeleteId by remember { mutableStateOf<String?>(null) }
 
     LazyColumn(
         modifier = Modifier
@@ -90,12 +94,12 @@ fun ShoppingScreen(
                     onClick = onOpenMenu,
                     modifier = Modifier.testTag("shopping_menu_button")
                 ) {
-                    Icon(Icons.Default.Menu, contentDescription = "Open menu", tint = SecondarySlate)
+                    Icon(Icons.Default.Menu, contentDescription = stringResource(R.string.open_menu), tint = SecondarySlate)
                 }
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("Shopping & Bazaar", style = MaterialTheme.typography.headlineSmall, color = TextPrimary)
+                    Text(stringResource(R.string.shopping_bazaar), style = MaterialTheme.typography.headlineSmall, color = TextPrimary)
                     Text(
-                        text = "Every shopping cost automatically updates the live meal rate",
+                        text = stringResource(R.string.every_shopping_cost_automatically_updates_the_live_meal_rate),
                         style = MaterialTheme.typography.bodySmall,
                         color = TextSecondary
                     )
@@ -111,7 +115,7 @@ fun ShoppingScreen(
                     ) {
                         Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Add Cost")
+                        Text(stringResource(R.string.add_cost))
                     }
                 }
             }
@@ -123,16 +127,16 @@ fun ShoppingScreen(
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 MetricCard(
-                    label = "Total Shopping Cost",
+                    label = stringResource(R.string.total_shopping_cost),
                     value = Formatters.formatCurrency(summary.totalShoppingCost),
-                    subtitle = "${data.activeMonthShopping.size} purchases",
+                    subtitle = stringResource(R.string.purchases, data.activeMonthShopping.size),
                     accentColor = PrimaryCoral,
                     modifier = Modifier.weight(1f)
                 )
                 MetricCard(
-                    label = "Live Meal Rate",
+                    label = stringResource(R.string.live_meal_rate),
                     value = Formatters.formatRate(summary.mealRate),
-                    subtitle = "${Formatters.formatMealCount(summary.totalMeals)} meals total",
+                    subtitle = stringResource(R.string.meals_total, Formatters.formatMealCount(summary.totalMeals)),
                     accentColor = SecondarySlate,
                     modifier = Modifier.weight(1f)
                 )
@@ -145,7 +149,7 @@ fun ShoppingScreen(
                 color = SecondarySlateSoft
             ) {
                 Text(
-                    text = "Auto-Split Formula: Meal Rate = Total Shopping (${Formatters.formatCurrency(summary.totalShoppingCost)}) ÷ Total Meals (${Formatters.formatMealCount(summary.totalMeals)}) = ${Formatters.formatRate(summary.mealRate)}",
+                    text = stringResource(R.string.auto_split_formula_meal_rate_total_shopping_total_meals, Formatters.formatCurrency(summary.totalShoppingCost), Formatters.formatMealCount(summary.totalMeals), Formatters.formatRate(summary.mealRate)),
                     modifier = Modifier.padding(12.dp),
                     style = MaterialTheme.typography.bodySmall,
                     color = SecondarySlate
@@ -154,15 +158,15 @@ fun ShoppingScreen(
         }
 
         item {
-            SectionHeader(title = "Bazaar & Grocery Log")
+            SectionHeader(title = stringResource(R.string.bazaar_grocery_log))
         }
 
         if (data.activeMonthShopping.isEmpty()) {
             item {
                 EmptyStateCard(
                     icon = Icons.Default.ShoppingBag,
-                    title = "No Shopping Costs Logged",
-                    description = "Add daily bazaar items and grocery bills to automatically calculate everyone's meal rate."
+                    title = stringResource(R.string.no_shopping_costs_logged),
+                    description = stringResource(R.string.add_daily_bazaar_items_and_grocery_bills_to_automatically_calculate_everyone_s_meal_rate)
                 )
             }
         } else {
@@ -177,7 +181,7 @@ fun ShoppingScreen(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(item.title, style = MaterialTheme.typography.titleSmall, color = TextPrimary)
                             Text(
-                                text = "Shopper: ${item.buyerName} • ${Formatters.formatShortDay(item.dateStr)}",
+                                text = stringResource(R.string.shopper, item.buyerName, Formatters.formatShortDay(item.dateStr)),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = TextSecondary
                             )
@@ -190,14 +194,49 @@ fun ShoppingScreen(
                             color = PrimaryCoral
                         )
                         if (data.isAuthorizedManager) {
-                            IconButton(onClick = { onDeleteShopping(item.id) }) {
-                                Icon(Icons.Default.DeleteOutline, contentDescription = "Delete shopping", tint = TextSecondary)
+                            IconButton(
+                                onClick = { pendingDeleteId = item.id },
+                                modifier = Modifier.testTag("delete_shopping_${item.id}")
+                            ) {
+                                Icon(Icons.Default.DeleteOutline, contentDescription = stringResource(R.string.delete_shopping), tint = TextSecondary)
                             }
                         }
                     }
                 }
             }
         }
+    }
+
+    val pendingShopping = data.activeMonthShopping.firstOrNull { it.id == pendingDeleteId }
+    if (pendingShopping != null) {
+        AlertDialog(
+            onDismissRequest = { pendingDeleteId = null },
+            containerColor = NeutralWhite,
+            title = { Text(stringResource(R.string.delete_shopping_cost)) },
+            text = {
+                Text(
+                    text = stringResource(R.string.spent_on, Formatters.formatCurrency(pendingShopping.amount)) +
+                        "${pendingShopping.title} by ${pendingShopping.buyerName} on " +
+                        "${Formatters.formatShortDay(pendingShopping.dateStr)} will be removed and the " +
+                        "live meal rate recalculated. This cannot be undone."
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onDeleteShopping(pendingShopping.id)
+                        pendingDeleteId = null
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = DangerCrimson),
+                    modifier = Modifier.testTag("confirm_delete_shopping_button")
+                ) {
+                    Text(stringResource(R.string.delete))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDeleteId = null }) { Text(stringResource(R.string.cancel)) }
+            }
+        )
     }
 
     if (showAddDialog && data.members.isNotEmpty()) {
@@ -228,14 +267,14 @@ private fun AddShoppingDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = NeutralWhite,
-        title = { Text("Add Shared Shopping Cost") },
+        title = { Text(stringResource(R.string.add_shared_shopping_cost)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(
                     value = title,
                     onValueChange = { title = it },
-                    label = { Text("Grocery / Bazaar Items") },
-                    placeholder = { Text("e.g., Rice 5kg, Chicken, Oil, Spices") },
+                    label = { Text(stringResource(R.string.grocery_bazaar_items)) },
+                    placeholder = { Text(stringResource(R.string.e_g_rice_5kg_chicken_oil_spices)) },
                     singleLine = true,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -244,14 +283,14 @@ private fun AddShoppingDialog(
                 OutlinedTextField(
                     value = amountStr,
                     onValueChange = { amountStr = it },
-                    label = { Text("Total Cost (৳)") },
+                    label = { Text(stringResource(R.string.total_cost)) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     singleLine = true,
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("shopping_amount_input")
                 )
-                Text("Bought By", style = MaterialTheme.typography.labelMedium, color = TextSecondary)
+                Text(stringResource(R.string.bought_by), style = MaterialTheme.typography.labelMedium, color = TextSecondary)
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(members, key = { it.uid }) { m ->
                         val selected = m.uid == selectedBuyer.uid
@@ -273,7 +312,7 @@ private fun AddShoppingDialog(
                 OutlinedTextField(
                     value = dateStr,
                     onValueChange = { dateStr = it },
-                    label = { Text("Date (YYYY-MM-DD)") },
+                    label = { Text(stringResource(R.string.date_yyyy_mm_dd)) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -291,11 +330,11 @@ private fun AddShoppingDialog(
                 colors = ButtonDefaults.buttonColors(containerColor = PrimaryCoral),
                 modifier = Modifier.testTag("confirm_add_shopping_button")
             ) {
-                Text("Add Cost")
+                Text(stringResource(R.string.add_cost))
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
         }
     )
 }

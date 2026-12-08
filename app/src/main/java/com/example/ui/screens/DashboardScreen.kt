@@ -54,6 +54,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.R
 import com.example.data.MealRequestAction
 import com.example.data.MealRequestStatus
 import com.example.ui.MessDashboardData
@@ -87,6 +88,7 @@ import com.example.ui.theme.WarningAmber
 import com.example.ui.theme.WarningSoft
 import com.example.util.Formatters
 import com.example.util.ReportExporter
+import androidx.compose.ui.res.stringResource
 
 @Composable
 fun DashboardScreen(
@@ -130,7 +132,7 @@ fun DashboardScreen(
                     onClick = onOpenMenu,
                     modifier = Modifier.testTag("open_menu_button")
                 ) {
-                    Icon(Icons.Default.Menu, contentDescription = "Open menu", tint = SecondarySlate)
+                    Icon(Icons.Default.Menu, contentDescription = stringResource(R.string.open_menu), tint = SecondarySlate)
                 }
                 Spacer(modifier = Modifier.width(4.dp))
                 Column(modifier = Modifier.weight(1f)) {
@@ -163,13 +165,13 @@ fun DashboardScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = "Code: ${mess.inviteCode}",
+                                    text = stringResource(R.string.code, mess.inviteCode),
                                     fontFamily = JetBrainsMonoFontFamily,
                                     style = MaterialTheme.typography.labelSmall,
                                     color = TextPrimary
                                 )
                                 Spacer(modifier = Modifier.width(4.dp))
-                                Icon(Icons.Default.ContentCopy, contentDescription = "Copy invite code", modifier = Modifier.size(12.dp), tint = TextSecondary)
+                                Icon(Icons.Default.ContentCopy, contentDescription = stringResource(R.string.copy_invite_code), modifier = Modifier.size(12.dp), tint = TextSecondary)
                             }
                         }
                     }
@@ -199,7 +201,7 @@ fun DashboardScreen(
                     ) {
                         Icon(
                             imageVector = Icons.Default.NotificationsActive,
-                            contentDescription = "Low balance alert",
+                            contentDescription = stringResource(R.string.low_balance_alert),
                             tint = PrimaryCoral,
                             modifier = Modifier.size(22.dp)
                         )
@@ -218,7 +220,7 @@ fun DashboardScreen(
                             )
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
-                                text = "From Manager ${latestAlert.sentByName}",
+                                text = stringResource(R.string.from_manager, latestAlert.sentByName),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = TextSecondary
                             )
@@ -240,16 +242,16 @@ fun DashboardScreen(
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     MetricCard(
-                        label = "Total Deposits",
+                        label = stringResource(R.string.total_deposits),
                         value = Formatters.formatCurrency(summary.totalDeposits),
-                        subtitle = "${data.activeMonthDeposits.size} entries",
+                        subtitle = stringResource(R.string.entries, data.activeMonthDeposits.size),
                         accentColor = SecondarySlate,
                         modifier = Modifier.weight(1f)
                     )
                     MetricCard(
-                        label = "Shopping Cost",
+                        label = stringResource(R.string.shopping_cost),
                         value = Formatters.formatCurrency(summary.totalShoppingCost),
-                        subtitle = "${data.activeMonthShopping.size} bazaar logs",
+                        subtitle = stringResource(R.string.bazaar_logs, data.activeMonthShopping.size),
                         accentColor = PrimaryCoral,
                         modifier = Modifier.weight(1f)
                     )
@@ -260,14 +262,14 @@ fun DashboardScreen(
             item {
                 CleanCard {
                     Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text("Manager Controls", style = MaterialTheme.typography.titleMedium, color = TextPrimary)
+                        Text(stringResource(R.string.manager_controls), style = MaterialTheme.typography.titleMedium, color = TextPrimary)
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             ManagerActionButton(
                                 icon = Icons.Default.Campaign,
-                                label = "Low Balance\nAlert",
+                                label = stringResource(R.string.low_balance_nalert),
                                 containerColor = PrimaryCoralSoft,
                                 contentColor = PrimaryCoral,
                                 onClick = { showAlertDialog = true },
@@ -287,7 +289,7 @@ fun DashboardScreen(
                             )
                             ManagerActionButton(
                                 icon = Icons.Default.SwapHoriz,
-                                label = "Transfer\nAdmin",
+                                label = stringResource(R.string.transfer_nadmin),
                                 containerColor = SecondarySlateSoft,
                                 contentColor = SecondarySlate,
                                 onClick = { showTransferPicker = true },
@@ -306,7 +308,7 @@ fun DashboardScreen(
                         ) {
                             Icon(Icons.Default.ReceiptLong, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text("Generate & Export Monthly PDF / Text Report")
+                            Text(stringResource(R.string.generate_export_monthly_pdf_text_report))
                         }
                     }
                 }
@@ -314,13 +316,13 @@ fun DashboardScreen(
 
             // Pending Meal ON/OFF Requests Queue
             item {
-                SectionHeader(title = "Pending Meal ON/OFF Requests (${data.pendingMealRequests.size})")
+                SectionHeader(title = stringResource(R.string.pending_meal_on_off_requests, data.pendingMealRequests.size))
                 Spacer(modifier = Modifier.height(8.dp))
                 if (data.pendingMealRequests.isEmpty()) {
                     EmptyStateCard(
                         icon = Icons.Default.Fastfood,
-                        title = "No Pending Requests",
-                        description = "When members apply from their dashboard to turn meals ON or OFF, they appear here for your approval."
+                        title = stringResource(R.string.no_pending_requests),
+                        description = stringResource(R.string.when_members_apply_from_their_dashboard_to_turn_meals_on_or_off_they_appear_here_for_your_approval)
                     )
                 } else {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -333,7 +335,7 @@ fun DashboardScreen(
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Text(
-                                            text = "${req.memberName} requests Meal ${req.requestedAction}",
+                                            text = stringResource(R.string.requests_meal, req.memberName, req.requestedAction),
                                             style = MaterialTheme.typography.titleSmall,
                                             color = TextPrimary
                                         )
@@ -346,7 +348,7 @@ fun DashboardScreen(
                                     if (!req.reason.isNullOrBlank()) {
                                         Spacer(modifier = Modifier.height(4.dp))
                                         Text(
-                                            text = "\"${req.reason}\"",
+                                            text = stringResource(R.string.text_2, req.reason),
                                             style = MaterialTheme.typography.bodySmall,
                                             color = TextSecondary
                                         )
@@ -363,7 +365,7 @@ fun DashboardScreen(
                                         ) {
                                             Icon(Icons.Default.Close, contentDescription = null, tint = DangerCrimson, modifier = Modifier.size(16.dp))
                                             Spacer(modifier = Modifier.width(4.dp))
-                                            Text("Reject", color = DangerCrimson)
+                                            Text(stringResource(R.string.reject), color = DangerCrimson)
                                         }
                                         Button(
                                             onClick = { onReviewMealRequest(req, true) },
@@ -376,7 +378,7 @@ fun DashboardScreen(
                                         ) {
                                             Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp))
                                             Spacer(modifier = Modifier.width(4.dp))
-                                            Text("Approve")
+                                            Text(stringResource(R.string.approve))
                                         }
                                     }
                                 }
@@ -399,7 +401,7 @@ fun DashboardScreen(
 
             // Live Mess Members Roster (Avatar & Name only)
             item {
-                SectionHeader(title = "Live Mess Members (${data.members.size})")
+                SectionHeader(title = stringResource(R.string.live_mess_members, data.members.size))
                 Spacer(modifier = Modifier.height(8.dp))
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     summary.memberLedgers.forEach { ledger ->
@@ -454,9 +456,9 @@ fun DashboardScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Column {
-                                Text("My Meal Status", style = MaterialTheme.typography.titleMedium, color = TextPrimary)
+                                Text(stringResource(R.string.my_meal_status), style = MaterialTheme.typography.titleMedium, color = TextPrimary)
                                 Text(
-                                    text = "Meal changes take effect once approved by Manager",
+                                    text = stringResource(R.string.meal_changes_take_effect_once_approved_by_manager),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = TextSecondary
                                 )
@@ -490,7 +492,7 @@ fun DashboardScreen(
                             Spacer(modifier = Modifier.height(12.dp))
                             HorizontalDivider(color = OutlineSubtle)
                             Spacer(modifier = Modifier.height(10.dp))
-                            Text("My Applications", style = MaterialTheme.typography.labelMedium, color = TextSecondary)
+                            Text(stringResource(R.string.my_applications), style = MaterialTheme.typography.labelMedium, color = TextSecondary)
                             Spacer(modifier = Modifier.height(6.dp))
                             myRequests.take(3).forEach { req ->
                                 val (bg, fg) = when (req.statusEnum) {
@@ -506,7 +508,7 @@ fun DashboardScreen(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text(
-                                        text = "Meal ${req.requestedAction} • ${req.effectiveDateStr}",
+                                        text = stringResource(R.string.meal_3, req.requestedAction, req.effectiveDateStr),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = TextPrimary
                                     )
@@ -532,19 +534,19 @@ fun DashboardScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = "Published Month-End Details",
+                                    text = stringResource(R.string.published_month_end_details),
                                     style = MaterialTheme.typography.titleMedium,
                                     color = TextPrimary
                                 )
                                 StatusPill(
-                                    text = "Official",
+                                    text = stringResource(R.string.official),
                                     containerColor = SuccessSoft,
                                     contentColor = SuccessEmerald
                                 )
                             }
                             Spacer(modifier = Modifier.height(10.dp))
                             Text(
-                                text = "Meal Rate: ${Formatters.formatRate(published.mealRate)} • Total Mess Meals: ${Formatters.formatMealCount(published.totalMeals)}",
+                                text = stringResource(R.string.meal_rate_total_mess_meals, Formatters.formatRate(published.mealRate), Formatters.formatMealCount(published.totalMeals)),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = TextSecondary
                             )
@@ -570,7 +572,7 @@ fun DashboardScreen(
                                     onClick = { reportDialogSummary = summary },
                                     modifier = Modifier.weight(1f).height(48.dp)
                                 ) {
-                                    Text("PDF / Share")
+                                    Text(stringResource(R.string.pdf_share))
                                 }
                                 Button(
                                     onClick = { showReviewDialog = true },
@@ -599,9 +601,9 @@ fun DashboardScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text("My Payment History", style = MaterialTheme.typography.titleMedium, color = TextPrimary)
+                            Text(stringResource(R.string.my_payment_history), style = MaterialTheme.typography.titleMedium, color = TextPrimary)
                             Text(
-                                text = "Total: ${Formatters.formatCurrency(myPaid)}",
+                                text = stringResource(R.string.total_2, Formatters.formatCurrency(myPaid)),
                                 fontFamily = JetBrainsMonoFontFamily,
                                 fontWeight = FontWeight.SemiBold,
                                 style = MaterialTheme.typography.titleSmall,
@@ -612,7 +614,7 @@ fun DashboardScreen(
                         val myDeposits = myLedger?.deposits.orEmpty()
                         if (myDeposits.isEmpty()) {
                             Text(
-                                text = "No payments recorded for you in ${Formatters.formatMonthLabel(data.selectedMonthKey)} yet.",
+                                text = stringResource(R.string.no_payments_recorded_for_you_in_yet, Formatters.formatMonthLabel(data.selectedMonthKey)),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = TextSecondary
                             )
@@ -650,13 +652,13 @@ fun DashboardScreen(
         // Recent Transactions (Manager only; removed from User Dashboard)
         if (data.isAuthorizedManager) {
             item {
-                SectionHeader(title = "Recent Transactions")
+                SectionHeader(title = stringResource(R.string.recent_transactions))
                 Spacer(modifier = Modifier.height(8.dp))
                 if (data.activeMonthTransactions.isEmpty()) {
                     EmptyStateCard(
                         icon = Icons.Default.ReceiptLong,
-                        title = "No Transactions Yet",
-                        description = "Deposits and shared shopping entries for ${Formatters.formatMonthLabel(data.selectedMonthKey)} will appear here."
+                        title = stringResource(R.string.no_transactions_yet),
+                        description = stringResource(R.string.deposits_and_shared_shopping_entries_for_will_appear_here, Formatters.formatMonthLabel(data.selectedMonthKey))
                     )
                 } else {
                     CleanCard {
@@ -672,11 +674,11 @@ fun DashboardScreen(
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
                                             Column {
-                                                Text("Deposit • ${tx.entry.memberName}", style = MaterialTheme.typography.titleSmall, color = TextPrimary)
+                                                Text(stringResource(R.string.deposit_2, tx.entry.memberName), style = MaterialTheme.typography.titleSmall, color = TextPrimary)
                                                 Text(Formatters.formatShortDay(tx.entry.dateStr), style = MaterialTheme.typography.bodySmall, color = TextSecondary)
                                             }
                                             Text(
-                                                text = "+${Formatters.formatCurrency(tx.entry.amount)}",
+                                                text = stringResource(R.string.text_3, Formatters.formatCurrency(tx.entry.amount)),
                                                 fontFamily = JetBrainsMonoFontFamily,
                                                 fontWeight = FontWeight.SemiBold,
                                                 color = SuccessEmerald
@@ -692,11 +694,11 @@ fun DashboardScreen(
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
                                             Column(modifier = Modifier.weight(1f)) {
-                                                Text("Bazaar • ${tx.entry.title}", style = MaterialTheme.typography.titleSmall, color = TextPrimary)
-                                                Text("${tx.entry.buyerName} • ${Formatters.formatShortDay(tx.entry.dateStr)}", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                                                Text(stringResource(R.string.bazaar, tx.entry.title), style = MaterialTheme.typography.titleSmall, color = TextPrimary)
+                                                Text(stringResource(R.string.text_4, tx.entry.buyerName, Formatters.formatShortDay(tx.entry.dateStr)), style = MaterialTheme.typography.bodySmall, color = TextSecondary)
                                             }
                                             Text(
-                                                text = "-${Formatters.formatCurrency(tx.entry.amount)}",
+                                                text = stringResource(R.string.text_5, Formatters.formatCurrency(tx.entry.amount)),
                                                 fontFamily = JetBrainsMonoFontFamily,
                                                 fontWeight = FontWeight.SemiBold,
                                                 color = PrimaryCoral
@@ -802,12 +804,12 @@ private fun ManagerHeroCard(summary: MonthlySummary, memberCount: Int) {
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Remaining Mess Balance",
+                    text = stringResource(R.string.remaining_mess_balance),
                     style = MaterialTheme.typography.labelLarge,
                     color = Color(0xFFCBD5E1)
                 )
                 StatusPill(
-                    text = "$memberCount Members",
+                    text = stringResource(R.string.members, memberCount),
                     containerColor = Color(0xFF4F6272),
                     contentColor = NeutralWhite
                 )
@@ -829,9 +831,9 @@ private fun ManagerHeroCard(summary: MonthlySummary, memberCount: Int) {
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Column {
-                    Text("Live Meal Rate", style = MaterialTheme.typography.labelSmall, color = Color(0xFFCBD5E1))
+                    Text(stringResource(R.string.live_meal_rate), style = MaterialTheme.typography.labelSmall, color = Color(0xFFCBD5E1))
                     Text(
-                        text = "${Formatters.formatRate(summary.mealRate)} / meal",
+                        text = stringResource(R.string.meal_4, Formatters.formatRate(summary.mealRate)),
                         fontFamily = JetBrainsMonoFontFamily,
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 16.sp,
@@ -839,7 +841,7 @@ private fun ManagerHeroCard(summary: MonthlySummary, memberCount: Int) {
                     )
                 }
                 Column(horizontalAlignment = Alignment.End) {
-                    Text("Total Meals", style = MaterialTheme.typography.labelSmall, color = Color(0xFFCBD5E1))
+                    Text(stringResource(R.string.total_meals), style = MaterialTheme.typography.labelSmall, color = Color(0xFFCBD5E1))
                     Text(
                         text = Formatters.formatMealCount(summary.totalMeals),
                         fontFamily = JetBrainsMonoFontFamily,
@@ -873,7 +875,7 @@ private fun UserHeroPersonalCard(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(name, style = MaterialTheme.typography.titleLarge, color = NeutralWhite)
                     Text(
-                        text = "Personal Member Account",
+                        text = stringResource(R.string.personal_member_account),
                         style = MaterialTheme.typography.bodySmall,
                         color = Color(0xFFCBD5E1)
                     )
@@ -881,7 +883,7 @@ private fun UserHeroPersonalCard(
             }
             Spacer(modifier = Modifier.height(14.dp))
             Text(
-                text = "Total Deposit",
+                text = stringResource(R.string.total_deposit),
                 style = MaterialTheme.typography.labelLarge,
                 color = Color(0xFFCBD5E1)
             )

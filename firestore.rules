@@ -23,8 +23,12 @@ service cloud.firestore {
       return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
 
+    // Membership lists are denormalised onto every record. They must be short, free of
+    // duplicates and start with a real uid so they cannot be padded to satisfy size checks.
     function isValidMemberUids(list) {
-      return list is list && list.size() >= 1 && list.size() <= 50 && list[0] is string;
+      return list is list && list.size() >= 1 && list.size() <= 50 &&
+             list[0] is string && list[0].size() >= 1 && list[0].size() <= 128 &&
+             list.toSet().size() == list.size();
     }
 
     function isMessManager(messId) {
@@ -65,7 +69,6 @@ service cloud.firestore {
              data.activeManagerUid is string && data.activeManagerUid.size() >= 1 && data.activeManagerUid.size() <= 128 &&
              data.activeManagerName is string && data.activeManagerName.size() >= 1 && data.activeManagerName.size() <= 60 &&
              data.activeMonthKey is string && data.activeMonthKey.matches('^[0-9]{4}-[0-9]{2}$') &&
-             data.breakfastEnabled is bool &&
              isValidMemberUids(data.memberUids) &&
              data.activeManagerUid in data.memberUids &&
              data.monthlyManagers is map &&
@@ -80,6 +83,7 @@ service cloud.firestore {
              data.photoData is string && data.photoData.size() >= 1 && data.photoData.size() <= 120000 &&
              data.mealActive is bool &&
              data.joinedDateStr is string && data.joinedDateStr.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
+             (!('inviteCodeUsed' in data) || (data.inviteCodeUsed is string && data.inviteCodeUsed.size() >= 4 && data.inviteCodeUsed.size() <= 16)) &&
              isValidMemberUids(data.memberUids) &&
              data.createdAt is timestamp && data.createdAt <= request.time &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
@@ -121,7 +125,7 @@ service cloud.firestore {
              data.memberName is string && data.memberName.size() >= 1 && data.memberName.size() <= 60 &&
              data.regularMeals is number && data.regularMeals >= 0 && data.regularMeals <= 20 &&
              data.guestMeals is number && data.guestMeals >= 0 && data.guestMeals <= 50 &&
-             data.breakfastActive is bool &&
+             (!('halfMeals' in data) || (data.halfMeals is number && data.halfMeals >= 0 && data.halfMeals <= 50)) &&
              data.updatedByUid is string && data.updatedByUid.size() >= 1 && data.updatedByUid.size() <= 128 &&
              isValidMemberUids(data.memberUids) &&
              data.createdAt is timestamp && data.createdAt <= request.time &&
@@ -249,7 +253,7 @@ service cloud.firestore {
                        incoming().activeManagerUid == request.auth.uid &&
                        request.auth.uid in incoming().memberUids &&
                        incoming().memberUids.size() == 1 &&
-                       incoming().keys().hasAll(['name', 'inviteCode', 'activeManagerUid', 'activeManagerName', 'activeMonthKey', 'breakfastEnabled', 'memberUids', 'monthlyManagers', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasAll(['name', 'inviteCode', 'activeManagerUid', 'activeManagerName', 'activeMonthKey', 'memberUids', 'monthlyManagers', 'createdAt', 'updatedAt']) &&
                        incoming().keys().hasOnly(['name', 'inviteCode', 'activeManagerUid', 'activeManagerName', 'activeMonthKey', 'breakfastEnabled', 'memberUids', 'monthlyManagers', 'createdAt', 'updatedAt']) &&
                        isValidMess(incoming());
 
@@ -267,7 +271,10 @@ service cloud.firestore {
                           incoming().memberUids.hasAll(existing().memberUids) &&
                           incoming().memberUids.size() == existing().memberUids.size() + 1 &&
                           incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'updatedAt']) &&
-                          existsAfter(/databases/$(database)/documents/messes/$(messId)/members/$(request.auth.uid)))
+                          // The member record written in the same batch must carry the invite code
+                          // that was actually used, and it must be this mess's code.
+                          existsAfter(/databases/$(database)/documents/messes/$(messId)/members/$(request.auth.uid)) &&
+                          getAfter(/databases/$(database)/documents/messes/$(messId)/members/$(request.auth.uid)).data.inviteCodeUsed == existing().inviteCode)
                        );
 
       allow delete: if false;
@@ -283,10 +290,14 @@ service cloud.firestore {
                          incoming().uid == request.auth.uid &&
                          incoming().messId == messId &&
                          request.auth.uid in incoming().memberUids &&
-                         incoming().keys().hasAll(['uid', 'messId', 'name', 'photoData', 'mealActive', 'joinedDateStr', 'memberUids', 'createdAt', 'updatedAt']) &&
-                         incoming().keys().hasOnly(['uid', 'messId', 'name', 'photoData', 'mealActive', 'joinedDateStr', 'memberUids', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasAll(['uid', 'messId', 'name', 'photoData', 'mealActive', 'joinedDateStr', 'inviteCodeUsed', 'memberUids', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['uid', 'messId', 'name', 'photoData', 'mealActive', 'joinedDateStr', 'inviteCodeUsed', 'memberUids', 'createdAt', 'updatedAt']) &&
                          isValidMember(incoming()) &&
-                         existsAfter(/databases/$(database)/documents/messes/$(messId));
+                         // Works for both flows: the manager creating a mess (code created in the
+                         // same batch) and a member joining (code already exists).
+                         existsAfter(/databases/$(database)/documents/messes/$(messId)) &&
+                         request.auth.uid in getAfter(/databases/$(database)/documents/messes/$(messId)).data.memberUids &&
+                         incoming().inviteCodeUsed == getAfter(/databases/$(database)/documents/messes/$(messId)).data.inviteCode;
 
         allow update: if isSignedIn() &&
                          isValidId(messId) &&
@@ -366,8 +377,8 @@ service cloud.firestore {
                          isValidId(mealId) &&
                          incoming().messId == messId &&
                          incoming().updatedByUid == request.auth.uid &&
-                         incoming().keys().hasAll(['messId', 'monthKey', 'dateStr', 'memberUid', 'memberName', 'regularMeals', 'guestMeals', 'breakfastActive', 'updatedByUid', 'memberUids', 'createdAt', 'updatedAt']) &&
-                         incoming().keys().hasOnly(['messId', 'monthKey', 'dateStr', 'memberUid', 'memberName', 'regularMeals', 'guestMeals', 'breakfastActive', 'updatedByUid', 'memberUids', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasAll(['messId', 'monthKey', 'dateStr', 'memberUid', 'memberName', 'regularMeals', 'guestMeals', 'updatedByUid', 'memberUids', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['messId', 'monthKey', 'dateStr', 'memberUid', 'memberName', 'regularMeals', 'guestMeals', 'halfMeals', 'breakfastActive', 'updatedByUid', 'memberUids', 'createdAt', 'updatedAt']) &&
                          isValidMeal(incoming()) &&
                          isMessManager(messId);
 
@@ -382,7 +393,7 @@ service cloud.firestore {
                          incoming().createdAt == existing().createdAt &&
                          incoming().updatedByUid == request.auth.uid &&
                          isMessManager(messId) &&
-                         incoming().diff(existing()).affectedKeys().hasOnly(['regularMeals', 'guestMeals', 'breakfastActive', 'memberName', 'updatedByUid', 'memberUids', 'updatedAt']);
+                         incoming().diff(existing()).affectedKeys().hasOnly(['regularMeals', 'guestMeals', 'halfMeals', 'breakfastActive', 'memberName', 'updatedByUid', 'memberUids', 'updatedAt']);
 
         allow delete: if false;
       }
