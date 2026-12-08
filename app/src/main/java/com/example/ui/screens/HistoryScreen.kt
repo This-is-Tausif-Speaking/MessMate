@@ -34,7 +34,11 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -261,14 +265,19 @@ fun HistoryScreen(
 
     selectedSummaryForTables?.let { repSummary ->
         val pdfFailedMessage = stringResource(R.string.failed_to_generate_pdf_report)
+        val exportScope = rememberCoroutineScope()
         MonthlyReportPreviewDialog(
             messName = messName,
             summary = repSummary,
             onDismiss = { selectedSummaryForTables = null },
             onExportPdf = {
-                val res = ReportExporter.exportAndSharePdf(context, messName, repSummary)
-                if (res.isFailure) {
-                    onShowMessage(pdfFailedMessage)
+                exportScope.launch {
+                    val res = withContext(Dispatchers.IO) {
+                        ReportExporter.exportAndSharePdf(context, messName, repSummary)
+                    }
+                    if (res.isFailure) {
+                        onShowMessage(pdfFailedMessage)
+                    }
                 }
             },
             onShareText = {

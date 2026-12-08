@@ -90,12 +90,18 @@ object Formatters {
     }
 
     fun formatCurrency(amount: Double): String {
-        val rounded = (amount * 100.0).roundToInt() / 100.0
-        return if (abs(rounded - rounded.toLong().toDouble()) < 0.01) {
-            String.format(Locale.US, "৳%,d", rounded.toLong())
+        // round2() rounds via Long, so amounts past Int.MAX_VALUE / 100 (~৳21.47M)
+        // cannot overflow the way (amount * 100).roundToInt() did. Negative amounts
+        // are formatted as -৳500 rather than ৳-500.
+        val rounded = round2(amount)
+        val negative = rounded < 0.0
+        val magnitude = if (negative) -rounded else rounded
+        val body = if (abs(magnitude - magnitude.toLong().toDouble()) < 0.01) {
+            String.format(Locale.US, "৳%,d", magnitude.toLong())
         } else {
-            String.format(Locale.US, "৳%,.2f", rounded)
+            String.format(Locale.US, "৳%,.2f", magnitude)
         }
+        return if (negative) "-$body" else body
     }
 
     fun formatRate(rate: Double): String = String.format(Locale.US, "৳%.2f", rate)

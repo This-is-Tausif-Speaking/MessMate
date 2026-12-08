@@ -134,14 +134,8 @@ jobs:
             echo "$GOOGLE_SERVICES_SECRET" > app/google-services.json
             echo "Restored app/google-services.json from GOOGLE_SERVICES_JSON secret"
           else
-            FOUND_GS=$(ls public/assets/aistudio/google-services*.json 2>/dev/null | head -n 1 || true)
-            if [ -n "$FOUND_GS" ]; then
-              cp "$FOUND_GS" app/google-services.json
-              echo "Restored app/google-services.json from $FOUND_GS"
-            else
-              echo "::error::Missing app/google-services.json! AI Studio's GitHub push strips google-services.json. Upload google-services.json to the app/ folder on GitHub (or add a GOOGLE_SERVICES_JSON Actions secret in Repo Settings)."
-              exit 1
-            fi
+            echo "::error::Missing app/google-services.json! Upload google-services.json to the app/ folder on GitHub (or add a GOOGLE_SERVICES_JSON Actions secret in Repo Settings)."
+            exit 1
           fi
 
       - name: Set up JDK 21

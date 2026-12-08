@@ -5,7 +5,6 @@ import com.example.BuildConfig
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
-import org.json.JSONArray
 import org.json.JSONObject
 
 enum class OperationType(val value: String) {
@@ -67,26 +66,10 @@ fun handleFirestoreError(
         put("error", rootError.message ?: rootError.toString())
         put("operationType", operationType.value)
         put("path", path)
-        // Account details (email, uid, providers) are only attached to debug builds so they
-        // never end up in production logs.
+        // Never log account identifiers (email, uid, provider details): CI ships the
+        // debug build to users, so anything behind BuildConfig.DEBUG reaches devices.
         if (BuildConfig.DEBUG) {
-            val currentUser = FirebaseAuth.getInstance().currentUser
-            val providerInfoList = currentUser?.providerData?.map { provider ->
-                JSONObject().apply {
-                    put("providerId", provider.providerId)
-                    put("email", provider.email)
-                }
-            } ?: emptyList()
-            put(
-                "authInfo",
-                JSONObject().apply {
-                    put("userId", currentUser?.uid)
-                    put("email", currentUser?.email)
-                    put("emailVerified", currentUser?.isEmailVerified)
-                    put("tenantId", currentUser?.tenantId)
-                    put("providerInfo", JSONArray(providerInfoList))
-                }
-            )
+            put("signedIn", FirebaseAuth.getInstance().currentUser != null)
         }
     }
 

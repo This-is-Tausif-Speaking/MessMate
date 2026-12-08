@@ -64,8 +64,9 @@ firebase-blueprint.json  data model description
    your project uses a different database.
 4. **Google sign-in**: add the SHA-1 of the signing certificate (debug and, for release builds,
    the upload key) to the Firebase project's Android app.
-5. **Security rules**: deploy `firestore.rules` with the Firebase CLI:
-   `firebase deploy --only firestore:rules`.
+5. **Security rules & indexes**: deploy `firestore.rules` together with the composite
+   indexes in `firestore.indexes.json` using the Firebase CLI:
+   `firebase deploy --only firestore:rules,firestore:indexes`.
 6. **Build and run**: `gradle assembleDebug` and install
    `app/build/outputs/apk/debug/app-debug.apk`, or run from Android Studio.
 

@@ -383,11 +383,11 @@ class MessViewModel(
 
         val today = Formatters.currentDateStr()
         val memberStatusOnSelectedDate = sortedMembers.associate { member ->
-            member.uid to isMealActiveOn(member, dateStr, bundle.requests)
+            member.uid to MealStatus.isMealActiveOn(member, dateStr, bundle.requests)
         }
         val currentMemberActive = sortedMembers
             .firstOrNull { it.uid == currentUserId }
-            ?.let { isMealActiveOn(it, today, bundle.requests) }
+            ?.let { MealStatus.isMealActiveOn(it, today, bundle.requests) }
             ?: true
 
         MessUiState.Ready(
@@ -477,22 +477,6 @@ class MessViewModel(
                     }
                 }
         }
-    }
-
-    /**
-     * A member's meal status on [dateStr], derived from their approved ON/OFF requests.
-     * Falls back to the stored flag when the member has never had a request approved.
-     */
-    private fun isMealActiveOn(member: MessMember, dateStr: String, requests: List<MealRequest>): Boolean {
-        val approved = requests.filter {
-            it.requesterUid == member.uid && it.statusEnum == MealRequestStatus.APPROVED
-        }
-        if (approved.isEmpty()) return member.mealActive
-        val inEffect = approved.filter { it.effectiveDateStr.isNotBlank() && it.effectiveDateStr <= dateStr }
-        val latest = inEffect.maxWithOrNull(
-            compareBy<MealRequest> { it.effectiveDateStr }.thenBy { it.createdAt?.toDate()?.time ?: 0L }
-        ) ?: return true
-        return latest.actionEnum == MealRequestAction.ON
     }
 
     private fun buildMonthlySummary(
@@ -605,7 +589,13 @@ class MessViewModel(
                     _remoteReleaseUpdate.value = remote
                 }
                 if (notifyUser) {
-                    val best = (uiState.value as? MessUiState.Ready)?.data?.appUpdateInfo ?: remote
+                    // uiState is rebuilt asynchronously (flowOn + combine), so the value
+                    // read right after publishing `remote` can still be the previous one.
+                    // Merge the two sources directly instead of relying on `?: remote`.
+                    val current = (uiState.value as? MessUiState.Ready)?.data?.appUpdateInfo
+                    val best = listOfNotNull(current, remote)
+                        .filter { it.updateUrl.startsWith("https://") }
+                        .maxByOrNull { it.latestVersionCode }
                     val installedCode = BuildConfig.VERSION_CODE.toLong()
                     when {
                         best != null && best.latestVersionCode > installedCode && best.updateUrl.startsWith("https://") -> {

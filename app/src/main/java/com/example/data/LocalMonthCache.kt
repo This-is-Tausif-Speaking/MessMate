@@ -49,11 +49,24 @@ class RolePreferences(private val context: Context) {
         context.roleDataStore.edit { it[lastAlertKey(userId, messId)] = id }
     }
 
-    suspend fun getLastNotifiedPublishedMonth(userId: String, messId: String): String =
-        context.roleDataStore.data.first()[lastPublishedKey(userId, messId)] ?: ""
+    suspend fun getNotifiedPublishedMonths(userId: String, messId: String): Set<String> =
+        context.roleDataStore.data.first()[lastPublishedKey(userId, messId)]
+            ?.split(",")
+            ?.filter { it.isNotBlank() }
+            ?.toSet()
+            ?: emptySet()
 
-    suspend fun setLastNotifiedPublishedMonth(userId: String, messId: String, monthKey: String) {
-        context.roleDataStore.edit { it[lastPublishedKey(userId, messId)] = monthKey }
+    /** Remembers [monthKey] as already announced, keeping the newest 24 months only. */
+    suspend fun addNotifiedPublishedMonth(userId: String, messId: String, monthKey: String) {
+        context.roleDataStore.edit { prefs ->
+            val current = (prefs[lastPublishedKey(userId, messId)] ?: "")
+                .split(",")
+                .filter { it.isNotBlank() }
+                .toMutableList()
+            if (monthKey !in current) current.add(monthKey)
+            while (current.size > 24) current.removeAt(0)
+            prefs[lastPublishedKey(userId, messId)] = current.joinToString(",")
+        }
     }
 }
 

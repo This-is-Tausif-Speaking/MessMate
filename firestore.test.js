@@ -238,17 +238,18 @@ test("Manager can create deposits, shopping, and meals; regular member cannot", 
     })
   );
 
-  // Scoped queries succeed; unfiltered list queries fail
+  // Scoped queries succeed, and so does the unfiltered list: read access now comes
+  // from the mess document's live membership, not the per-record memberUids.
   await assertSucceeds(
     memberDb.collection("messes").doc(MESS_ID).collection("deposits")
       .where("memberUids", "array-contains", MEMBER_UID).get()
   );
-  await assertFails(
+  await assertSucceeds(
     memberDb.collection("messes").doc(MESS_ID).collection("deposits").get()
   );
 });
 
-test("App query shapes: memberUids-scoped month queries succeed, month-only queries fail", async () => {
+test("App query shapes: month queries succeed for members; outsiders are denied", async () => {
   await seedMessAndTwoMembers();
   const mgrDb = testEnv.authenticatedContext(MANAGER_UID).firestore();
   const memberDb = testEnv.authenticatedContext(MEMBER_UID).firestore();
@@ -270,29 +271,28 @@ test("App query shapes: memberUids-scoped month queries succeed, month-only quer
     })
   );
 
-  // The exact query the Android app runs for the live month:
-  // memberUids array-contains + monthKey equality.
+  // Legacy query shape (older app builds still ship array-contains filters):
   await assertSucceeds(
     memberDb.collection("messes").doc(MESS_ID).collection("deposits")
       .where("memberUids", "array-contains", MEMBER_UID)
       .where("monthKey", "==", MONTH_KEY)
       .get()
   );
-  // Members list (bundle load) with the same scoping.
+  // Members list (bundle load):
   await assertSucceeds(
     memberDb.collection("messes").doc(MESS_ID).collection("members")
       .where("memberUids", "array-contains", MEMBER_UID)
       .get()
   );
 
-  // Regression: the month filter alone cannot prove membership, so the whole
-  // query is denied (this is what broke login with "Unable to Load Mess").
-  await assertFails(
+  // List access is granted from the mess document's live membership, so the
+  // month-only query and the unfiltered members list both succeed for members.
+  await assertSucceeds(
     memberDb.collection("messes").doc(MESS_ID).collection("deposits")
       .where("monthKey", "==", MONTH_KEY)
       .get()
   );
-  await assertFails(
+  await assertSucceeds(
     memberDb.collection("messes").doc(MESS_ID).collection("members").get()
   );
 
@@ -988,4 +988,111 @@ test("Manager can backfill memberUids on alerts and meal requests; members canno
       updatedAt: now,
     })
   );
+});
+
+test("Members who join later read older records; records cannot smuggle outsider UIDs", async () => {
+  await seedMessAndTwoMembers();
+  const mgrDb = testEnv.authenticatedContext(MANAGER_UID).firestore();
+  const memberDb = testEnv.authenticatedContext(MEMBER_UID).firestore();
+  const lateDb = testEnv.authenticatedContext("late_uid_003").firestore();
+  const outsiderDb = testEnv.authenticatedContext(OUTSIDER_UID).firestore();
+  const now = pastTime();
+
+  // Seed a deposit written before LATE_UID joined — its memberUids array does
+  // not contain the new member, and join never backfills old records.
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await db.collection("messes").doc(MESS_ID).update({
+      memberUids: [MANAGER_UID, MEMBER_UID, "late_uid_003"],
+      updatedAt: now,
+    });
+    await db.collection("messes").doc(MESS_ID).collection("deposits").doc("dep_old").set({
+      messId: MESS_ID,
+      monthKey: MONTH_KEY,
+      memberUid: MEMBER_UID,
+      memberName: "Nabil",
+      amount: 700.0,
+      dateStr: DATE_STR,
+      recordedByUid: MANAGER_UID,
+      memberUids: [MANAGER_UID, MEMBER_UID],
+      createdAt: now,
+      updatedAt: now,
+    });
+  });
+
+  // The late member's uid is not on the record, but mess membership grants read.
+  await assertSucceeds(
+    lateDb.collection("messes").doc(MESS_ID).collection("deposits").get()
+  );
+  await assertSucceeds(
+    lateDb.collection("messes").doc(MESS_ID).collection("deposits")
+      .where("monthKey", "==", MONTH_KEY)
+      .get()
+  );
+  await assertSucceeds(
+    lateDb.collection("messes").doc(MESS_ID).collection("deposits").doc("dep_old").get()
+  );
+  await assertSucceeds(
+    lateDb.collection("messes").doc(MESS_ID).collection("members").get()
+  );
+
+  // Outsiders still cannot read, whatever filter they borrow.
+  await assertFails(outsiderDb.collection("messes").doc(MESS_ID).collection("deposits").get());
+
+  // A member cannot create a record whose memberUids includes an outsider.
+  await assertFails(
+    memberDb.collection("messes").doc(MESS_ID).collection("mealRequests").doc("req_smuggle").set({
+      messId: MESS_ID,
+      monthKey: MONTH_KEY,
+      requesterUid: MEMBER_UID,
+      memberName: "Nabil",
+      requestedAction: "OFF",
+      effectiveDateStr: DATE_STR,
+      status: "PENDING",
+      memberUids: [MANAGER_UID, MEMBER_UID, OUTSIDER_UID],
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Even the manager cannot inject an outsider into a record's memberUids.
+  await assertFails(
+    mgrDb.collection("messes").doc(MESS_ID).collection("deposits").doc("dep_smuggle").set({
+      messId: MESS_ID,
+      monthKey: MONTH_KEY,
+      memberUid: MEMBER_UID,
+      memberName: "Nabil",
+      amount: 100.0,
+      dateStr: DATE_STR,
+      recordedByUid: MANAGER_UID,
+      memberUids: [MANAGER_UID, MEMBER_UID, OUTSIDER_UID],
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+});
+
+test("Only the mess's active manager can mint invite codes for it", async () => {
+  await seedMessAndTwoMembers();
+  const mgrDb = testEnv.authenticatedContext(MANAGER_UID).firestore();
+  const memberDb = testEnv.authenticatedContext(MEMBER_UID).firestore();
+  const outsiderDb = testEnv.authenticatedContext(OUTSIDER_UID).firestore();
+  const now = pastTime();
+
+  const inviteDoc = (creator) => ({
+    code: "NEW26",
+    messId: MESS_ID,
+    messName: "Green Villa Mess",
+    creatorUid: creator,
+    activeManagerUid: creator,
+    createdAt: now,
+    updatedAt: now,
+  });
+
+  // The active manager can mint an additional code for their own mess.
+  await assertSucceeds(mgrDb.collection("inviteCodes").doc("NEW26").set(inviteDoc(MANAGER_UID)));
+  // A regular member cannot mint one.
+  await assertFails(memberDb.collection("inviteCodes").doc("MEM26").set(inviteDoc(MEMBER_UID)));
+  // An outsider cannot mint one either.
+  await assertFails(outsiderDb.collection("inviteCodes").doc("OUT26").set(inviteDoc(OUTSIDER_UID)));
 });

@@ -41,6 +41,14 @@ service cloud.firestore {
              request.auth.uid in get(/databases/$(database)/documents/messes/$(messId)).data.memberUids;
     }
 
+    // Writes may only carry membership lists that are subsets of the mess's real
+    // membership, so a record's denormalised memberUids can never smuggle in an
+    // outsider UID (which would grant that outsider read access on legacy clients).
+    function writesKnownMembersOnly(messId) {
+      return getAfter(/databases/$(database)/documents/messes/$(messId)).data.memberUids
+             .hasAll(incoming().memberUids);
+    }
+
     // --- VALIDATION HELPERS ---
     function isValidUserProfile(data) {
       return data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 &&
@@ -227,6 +235,11 @@ service cloud.firestore {
                        incoming().code == code &&
                        incoming().creatorUid == request.auth.uid &&
                        incoming().activeManagerUid == request.auth.uid &&
+                       // Only the mess's active manager may mint invite codes for that
+                       // mess. existsAfter/getAfter also cover the create-mess batch,
+                       // where the invite and the mess are written together.
+                       existsAfter(/databases/$(database)/documents/messes/$(incoming().messId)) &&
+                       getAfter(/databases/$(database)/documents/messes/$(incoming().messId)).data.activeManagerUid == request.auth.uid &&
                        incoming().keys().hasAll(['code', 'messId', 'messName', 'creatorUid', 'activeManagerUid', 'createdAt', 'updatedAt']) &&
                        incoming().keys().hasOnly(['code', 'messId', 'messName', 'creatorUid', 'activeManagerUid', 'createdAt', 'updatedAt']) &&
                        isValidInviteCode(incoming());
@@ -280,8 +293,10 @@ service cloud.firestore {
       allow delete: if false;
 
       match /members/{memberUid} {
-        allow get: if isSignedIn() && ((resource == null && isMessMember(messId)) || (resource != null && request.auth.uid in existing().memberUids));
-        allow list: if isSignedIn() && request.auth.uid in existing().memberUids;
+        // Reads come from the mess document's live membership, never the denormalised
+        // memberUids on each record: members who joined after a record was written must
+        // still see it (join does not backfill old records).
+        allow get, list: if isSignedIn() && isMessMember(messId);
 
         allow create: if isSignedIn() &&
                          isValidId(messId) &&
@@ -317,8 +332,8 @@ service cloud.firestore {
       }
 
       match /deposits/{depositId} {
-        allow get: if isSignedIn() && ((resource == null && isMessMember(messId)) || (resource != null && request.auth.uid in existing().memberUids));
-        allow list: if isSignedIn() && request.auth.uid in existing().memberUids;
+        // Reads derive from the mess document's membership — see the note on members.
+        allow get, list: if isSignedIn() && isMessMember(messId);
 
         allow create: if isSignedIn() &&
                          isValidId(messId) &&
@@ -328,12 +343,14 @@ service cloud.firestore {
                          incoming().keys().hasAll(['messId', 'monthKey', 'memberUid', 'memberName', 'amount', 'dateStr', 'recordedByUid', 'memberUids', 'createdAt', 'updatedAt']) &&
                          incoming().keys().hasOnly(['messId', 'monthKey', 'memberUid', 'memberName', 'amount', 'dateStr', 'note', 'recordedByUid', 'memberUids', 'createdAt', 'updatedAt']) &&
                          isValidDeposit(incoming()) &&
+                         writesKnownMembersOnly(messId) &&
                          isMessManager(messId);
 
         allow update: if isSignedIn() &&
                          isValidId(messId) &&
                          isValidId(depositId) &&
                          isValidDeposit(incoming()) &&
+                         writesKnownMembersOnly(messId) &&
                          incoming().messId == existing().messId &&
                          incoming().createdAt == existing().createdAt &&
                          isMessManager(messId) &&
@@ -343,8 +360,8 @@ service cloud.firestore {
       }
 
       match /shopping/{shoppingId} {
-        allow get: if isSignedIn() && ((resource == null && isMessMember(messId)) || (resource != null && request.auth.uid in existing().memberUids));
-        allow list: if isSignedIn() && request.auth.uid in existing().memberUids;
+        // Reads derive from the mess document's membership — see the note on members.
+        allow get, list: if isSignedIn() && isMessMember(messId);
 
         allow create: if isSignedIn() &&
                          isValidId(messId) &&
@@ -354,12 +371,14 @@ service cloud.firestore {
                          incoming().keys().hasAll(['messId', 'monthKey', 'title', 'amount', 'buyerUid', 'buyerName', 'dateStr', 'recordedByUid', 'memberUids', 'createdAt', 'updatedAt']) &&
                          incoming().keys().hasOnly(['messId', 'monthKey', 'title', 'amount', 'buyerUid', 'buyerName', 'dateStr', 'recordedByUid', 'memberUids', 'createdAt', 'updatedAt']) &&
                          isValidShopping(incoming()) &&
+                         writesKnownMembersOnly(messId) &&
                          isMessManager(messId);
 
         allow update: if isSignedIn() &&
                          isValidId(messId) &&
                          isValidId(shoppingId) &&
                          isValidShopping(incoming()) &&
+                         writesKnownMembersOnly(messId) &&
                          incoming().messId == existing().messId &&
                          incoming().createdAt == existing().createdAt &&
                          isMessManager(messId) &&
@@ -369,8 +388,8 @@ service cloud.firestore {
       }
 
       match /meals/{mealId} {
-        allow get: if isSignedIn() && ((resource == null && isMessMember(messId)) || (resource != null && request.auth.uid in existing().memberUids));
-        allow list: if isSignedIn() && request.auth.uid in existing().memberUids;
+        // Reads derive from the mess document's membership — see the note on members.
+        allow get, list: if isSignedIn() && isMessMember(messId);
 
         allow create: if isSignedIn() &&
                          isValidId(messId) &&
@@ -380,12 +399,14 @@ service cloud.firestore {
                          incoming().keys().hasAll(['messId', 'monthKey', 'dateStr', 'memberUid', 'memberName', 'regularMeals', 'guestMeals', 'updatedByUid', 'memberUids', 'createdAt', 'updatedAt']) &&
                          incoming().keys().hasOnly(['messId', 'monthKey', 'dateStr', 'memberUid', 'memberName', 'regularMeals', 'guestMeals', 'halfMeals', 'breakfastActive', 'updatedByUid', 'memberUids', 'createdAt', 'updatedAt']) &&
                          isValidMeal(incoming()) &&
+                         writesKnownMembersOnly(messId) &&
                          isMessManager(messId);
 
         allow update: if isSignedIn() &&
                          isValidId(messId) &&
                          isValidId(mealId) &&
                          isValidMeal(incoming()) &&
+                         writesKnownMembersOnly(messId) &&
                          incoming().messId == existing().messId &&
                          incoming().monthKey == existing().monthKey &&
                          incoming().dateStr == existing().dateStr &&
@@ -399,8 +420,8 @@ service cloud.firestore {
       }
 
       match /mealRequests/{requestId} {
-        allow get: if isSignedIn() && ((resource == null && isMessMember(messId)) || (resource != null && request.auth.uid in existing().memberUids));
-        allow list: if isSignedIn() && request.auth.uid in existing().memberUids;
+        // Reads derive from the mess document's membership — see the note on members.
+        allow get, list: if isSignedIn() && isMessMember(messId);
 
         allow create: if isSignedIn() &&
                          isValidId(messId) &&
@@ -411,12 +432,14 @@ service cloud.firestore {
                          incoming().keys().hasAll(['messId', 'monthKey', 'requesterUid', 'memberName', 'requestedAction', 'effectiveDateStr', 'status', 'memberUids', 'createdAt', 'updatedAt']) &&
                          incoming().keys().hasOnly(['messId', 'monthKey', 'requesterUid', 'memberName', 'requestedAction', 'effectiveDateStr', 'reason', 'status', 'memberUids', 'createdAt', 'updatedAt']) &&
                          isValidMealRequest(incoming()) &&
+                         writesKnownMembersOnly(messId) &&
                          isMessMember(messId);
 
         allow update: if isSignedIn() &&
                          isValidId(messId) &&
                          isValidId(requestId) &&
                          isValidMealRequest(incoming()) &&
+                         writesKnownMembersOnly(messId) &&
                          incoming().messId == existing().messId &&
                          incoming().requesterUid == existing().requesterUid &&
                          incoming().requestedAction == existing().requestedAction &&
@@ -434,8 +457,8 @@ service cloud.firestore {
       }
 
       match /alerts/{alertId} {
-        allow get: if isSignedIn() && ((resource == null && isMessMember(messId)) || (resource != null && request.auth.uid in existing().memberUids));
-        allow list: if isSignedIn() && request.auth.uid in existing().memberUids;
+        // Reads derive from the mess document's membership — see the note on members.
+        allow get, list: if isSignedIn() && isMessMember(messId);
 
         allow create: if isSignedIn() &&
                          isValidId(messId) &&
@@ -445,12 +468,14 @@ service cloud.firestore {
                          incoming().keys().hasAll(['messId', 'monthKey', 'title', 'message', 'remainingBalance', 'sentByUid', 'sentByName', 'memberUids', 'createdAt']) &&
                          incoming().keys().hasOnly(['messId', 'monthKey', 'title', 'message', 'remainingBalance', 'sentByUid', 'sentByName', 'memberUids', 'createdAt']) &&
                          isValidAlert(incoming()) &&
+                         writesKnownMembersOnly(messId) &&
                          isMessManager(messId);
 
         allow update: if isSignedIn() &&
                          isValidId(messId) &&
                          isValidId(alertId) &&
                          isValidAlert(incoming()) &&
+                         writesKnownMembersOnly(messId) &&
                          isMessManager(messId) &&
                          incoming().diff(existing()).affectedKeys().hasOnly(['memberUids']);
 
@@ -458,8 +483,8 @@ service cloud.firestore {
       }
 
       match /monthReports/{monthKey} {
-        allow get: if isSignedIn() && ((resource == null && isMessMember(messId)) || (resource != null && request.auth.uid in existing().memberUids));
-        allow list: if isSignedIn() && request.auth.uid in existing().memberUids;
+        // Reads derive from the mess document's membership — see the note on members.
+        allow get, list: if isSignedIn() && isMessMember(messId);
 
         allow create: if isSignedIn() &&
                          isValidId(messId) &&
@@ -469,12 +494,14 @@ service cloud.firestore {
                          incoming().keys().hasAll(['messId', 'monthKey', 'managerUid', 'managerName', 'totalDeposits', 'totalShoppingCost', 'totalMeals', 'mealRate', 'memberSummaries', 'memberUids', 'publishedAt', 'updatedAt']) &&
                          incoming().keys().hasOnly(['messId', 'monthKey', 'managerUid', 'managerName', 'totalDeposits', 'totalShoppingCost', 'totalMeals', 'mealRate', 'memberSummaries', 'memberUids', 'publishedAt', 'updatedAt']) &&
                          isValidMonthReport(incoming()) &&
+                         writesKnownMembersOnly(messId) &&
                          isMessManager(messId);
 
         allow update: if isSignedIn() &&
                          isValidId(messId) &&
                          isValidId(monthKey) &&
                          isValidMonthReport(incoming()) &&
+                         writesKnownMembersOnly(messId) &&
                          incoming().messId == existing().messId &&
                          incoming().monthKey == existing().monthKey &&
                          incoming().publishedAt == existing().publishedAt &&
@@ -484,8 +511,8 @@ service cloud.firestore {
         allow delete: if false;
 
         match /reviews/{reviewerUid} {
-          allow get: if isSignedIn() && ((resource == null && isMessMember(messId)) || (resource != null && request.auth.uid in existing().memberUids));
-          allow list: if isSignedIn() && request.auth.uid in existing().memberUids;
+          // Reads derive from the mess document's membership — see the note on members.
+          allow get, list: if isSignedIn() && isMessMember(messId);
 
           allow create: if isSignedIn() &&
                            isValidId(messId) &&
@@ -498,6 +525,7 @@ service cloud.firestore {
                            incoming().keys().hasAll(['messId', 'monthKey', 'reviewerUid', 'memberName', 'rating', 'comment', 'memberUids', 'createdAt', 'updatedAt']) &&
                            incoming().keys().hasOnly(['messId', 'monthKey', 'reviewerUid', 'memberName', 'rating', 'comment', 'memberUids', 'createdAt', 'updatedAt']) &&
                            isValidReview(incoming()) &&
+                           writesKnownMembersOnly(messId) &&
                            isMessMember(messId);
 
           allow update: if isSignedIn() &&
@@ -505,6 +533,7 @@ service cloud.firestore {
                            isValidId(monthKey) &&
                            isValidId(reviewerUid) &&
                            isValidReview(incoming()) &&
+                           writesKnownMembersOnly(messId) &&
                            incoming().messId == existing().messId &&
                            incoming().monthKey == existing().monthKey &&
                            incoming().reviewerUid == existing().reviewerUid &&

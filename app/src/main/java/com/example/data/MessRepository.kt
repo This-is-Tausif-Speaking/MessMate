@@ -463,7 +463,6 @@ class MessRepository(
             db.collection("messes").document(messId)
                 .collection("monthReports").document(monthKey)
                 .collection("reviews")
-                .whereArrayContains("memberUids", uid)
                 .snapshots()
                 .map { snap -> snap.toObjects(MonthReview::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) }
                 .catch { error ->
@@ -510,11 +509,10 @@ class MessRepository(
     }
 
     /**
-     * Reads records of one subcollection, optionally for a single month. The security rules
-     * grant list access per document via its denormalised `memberUids`, and Firestore does
-     * not filter query results by rules - a query is only allowed when it proves every
-     * returned document is readable. Every query here must therefore carry
-     * `whereArrayContains("memberUids", uid)`; the month filter alone is denied.
+     * Reads records of one subcollection, optionally for a single month. List access is
+     * granted from the mess document's live membership (see firestore.rules), so queries
+     * must NOT filter by the denormalised `memberUids` on records: members who joined
+     * after a record was written would otherwise never see that record.
      */
     private fun <T : Any> observeSubcollection(
         messId: String,
@@ -525,7 +523,6 @@ class MessRepository(
         val uid = requireUserId()
         val path = "messes/$messId/$subcollection"
         var query: Query = db.collection("messes").document(messId).collection(subcollection)
-            .whereArrayContains("memberUids", uid)
         if (!monthKey.isNullOrBlank()) {
             query = query.whereEqualTo("monthKey", monthKey)
         }
@@ -543,17 +540,17 @@ class MessRepository(
 
     /** One-shot read of a month that is not currently observed live (used for history). */
     suspend fun fetchMonthRecords(messId: String, monthKey: String): MonthRecords {
-        val uid = requireUserId()
+        requireUserId()
         val messRef = db.collection("messes").document(messId)
         return coroutineScope {
             val deposits = async {
-                messRef.collection("deposits").whereArrayContains("memberUids", uid).whereEqualTo("monthKey", monthKey).get().await()
+                messRef.collection("deposits").whereEqualTo("monthKey", monthKey).get().await()
             }
             val shopping = async {
-                messRef.collection("shopping").whereArrayContains("memberUids", uid).whereEqualTo("monthKey", monthKey).get().await()
+                messRef.collection("shopping").whereEqualTo("monthKey", monthKey).get().await()
             }
             val meals = async {
-                messRef.collection("meals").whereArrayContains("memberUids", uid).whereEqualTo("monthKey", monthKey).get().await()
+                messRef.collection("meals").whereEqualTo("monthKey", monthKey).get().await()
             }
             MonthRecords(
                 monthKey = monthKey,

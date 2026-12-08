@@ -266,6 +266,10 @@ private fun MessMateAuthenticatedShell(
     val notificationPermLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { /* handled gracefully by NotificationHelper */ }
+    // This effect restarts on every uiState emission (meal taps, date changes, ...);
+    // ask for the notification permission at most once per composition lifetime so a
+    // denial does not re-prompt on every state change.
+    val notifPermissionAsked = remember { mutableStateOf(false) }
 
     LaunchedEffect(uiState) {
         val ready = (uiState as? MessUiState.Ready)?.data ?: return@LaunchedEffect
@@ -274,7 +278,8 @@ private fun MessMateAuthenticatedShell(
                 context,
                 Manifest.permission.POST_NOTIFICATIONS
             ) == PackageManager.PERMISSION_GRANTED
-            if (!granted) {
+            if (!granted && !notifPermissionAsked.value) {
+                notifPermissionAsked.value = true
                 notificationPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
             }
         }
@@ -291,10 +296,14 @@ private fun MessMateAuthenticatedShell(
                 )
             }
         }
-        val latestPublished = ready.activeMonthSummary?.publishedReport
-        if (latestPublished != null && !ready.isAuthorizedManager) {
-            if (rolePrefs.getLastNotifiedPublishedMonth(currentUserId, messId) != latestPublished.monthKey) {
-                rolePrefs.setLastNotifiedPublishedMonth(currentUserId, messId, latestPublished.monthKey)
+        val activeSummary = ready.activeMonthSummary
+        val latestPublished = activeSummary?.publishedReport
+        // Notify only from a fresh server read: a cache-only summary (offline) may be
+        // stale relative to the manager's latest publish and must not re-announce.
+        if (latestPublished != null && !ready.isAuthorizedManager && activeSummary?.isFromLocalCache != true) {
+            val notifiedMonths = rolePrefs.getNotifiedPublishedMonths(currentUserId, messId)
+            if (latestPublished.monthKey !in notifiedMonths) {
+                rolePrefs.addNotifiedPublishedMonth(currentUserId, messId, latestPublished.monthKey)
                 NotificationHelper.showNotification(
                     context = context,
                     notificationId = latestPublished.monthKey.hashCode(),

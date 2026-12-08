@@ -36,6 +36,21 @@ class ExampleUnitTest {
     }
 
     @Test
+    fun formatCurrency_handlesLargeAndNegativeAmounts() {
+        // (amount * 100).roundToInt() used to overflow past ~৳21.47M.
+        assertEquals("৳21,474,837", Formatters.formatCurrency(21474837.0))
+        assertEquals("৳21,474,836.48", Formatters.formatCurrency(21474836.48))
+        assertEquals("৳1,000,000", Formatters.formatCurrency(1000000.0))
+        assertEquals("৳0", Formatters.formatCurrency(0.0))
+        assertEquals("৳500", Formatters.formatCurrency(500.0))
+        // Negative amounts render as -৳500, not ৳-500.
+        assertEquals("-৳500", Formatters.formatCurrency(-500.0))
+        assertEquals("৳1,234.57", Formatters.formatCurrency(1234.567))
+        assertEquals("-৳1,234.57", Formatters.formatCurrency(-1234.567))
+        assertEquals("৳0", Formatters.formatCurrency(-0.004))
+    }
+
+    @Test
     fun mealRateAndSettlementMath_computesPabeAndDibeAccurately() {
         val totalShopping = 4500.0
         val totalMeals = 75.0 // e.g., regular + half + guest meals

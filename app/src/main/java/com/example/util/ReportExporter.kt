@@ -98,8 +98,8 @@ object ReportExporter {
     }
 
     fun exportAndSharePdf(context: Context, messName: String, summary: MonthlySummary): Result<Unit> {
+        val document = PdfDocument()
         return try {
-            val document = PdfDocument()
             val pageWidth = 595
             val pageHeight = 842
             val leftMargin = 34f
@@ -341,7 +341,6 @@ object ReportExporter {
             FileOutputStream(pdfFile).use { out ->
                 document.writeTo(out)
             }
-            document.close()
 
             val uri = FileProvider.getUriForFile(
                 context,
@@ -358,6 +357,9 @@ object ReportExporter {
             Result.success(Unit)
         } catch (e: Exception) {
             Result.failure(e)
+        } finally {
+            // Always release the native document, including on render/write failures.
+            document.close()
         }
     }
 }

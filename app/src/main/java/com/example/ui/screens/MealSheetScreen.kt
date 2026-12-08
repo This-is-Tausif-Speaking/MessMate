@@ -199,8 +199,11 @@ fun MealSheetScreen(
                                         )
                                         Text(
                                             text = stringResource(R.string.regular, Formatters.formatMealCount(entry.regularMeals)) +
-                                                "Guest: ${Formatters.formatMealCount(entry.guestMeals)} • " +
-                                                "Half: ${Formatters.formatMealCount(entry.halfMeals)}",
+                                                stringResource(
+                                                    R.string.meal_entry_guest_half_counts,
+                                                    Formatters.formatMealCount(entry.guestMeals),
+                                                    Formatters.formatMealCount(entry.halfMeals)
+                                                ),
                                             style = MaterialTheme.typography.bodySmall,
                                             color = TextSecondary
                                         )

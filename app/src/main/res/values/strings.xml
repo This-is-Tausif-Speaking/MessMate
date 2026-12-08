@@ -15,7 +15,7 @@
     <string name="app_version_updates">App Version &amp; Updates</string>
     <string name="approve">Approve</string>
     <string name="approve_install">Approve &amp; Install</string>
-    <string name="approve_to_automatically_download_the_new_update_and_launch_the_android_installer">Approve to automatically download the new update and launch the Android installer.</string>
+    <string name="approve_to_automatically_download_the_new_update_and_launch_the_android_installer">Approve to open your browser and download the new update, then tap the downloaded APK to install it.</string>
     <string name="auto_split_formula_meal_rate_total_shopping_total_meals">Auto-Split Formula: Meal Rate = Total Shopping (%1$s) ÷ Total Meals (%2$s) = %3$s</string>
     <string name="avatar">%1$s avatar</string>
     <string name="back_to_dashboard">Back to Dashboard</string>
@@ -171,6 +171,7 @@
     <string name="record_member_deposit">Record Member Deposit</string>
     <string name="reg">Reg</string>
     <string name="regular">"Regular: %1$s • "</string>
+    <string name="meal_entry_guest_half_counts">Guest: %1$s • Half: %2$s</string>
     <string name="regular_meal">Regular Meal</string>
     <string name="reject">Reject</string>
     <string name="remaining_cash">Remaining Cash</string>
@@ -252,7 +253,7 @@
     <string name="balance">Balance</string>
     <string name="cached">Cached</string>
     <string name="dibe_amount">Dibe %1$s</string>
-    <string name="downloading_update_approve_installer">Downloading update… Approve the Android installer prompt when download finishes.</string>
+    <string name="downloading_update_approve_installer">Opening your browser to download the update… tap the downloaded APK to install it.</string>
     <string name="failed_to_generate_pdf_report">Failed to generate PDF report</string>
     <string name="invite_code_copied">Invite code %1$s copied!</string>
     <string name="meals">Meals</string>
