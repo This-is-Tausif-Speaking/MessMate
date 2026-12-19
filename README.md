@@ -46,16 +46,16 @@ app/src/main/java/com/example/
   ui/screens/  Dashboard, MealSheet, Deposits, Shopping, History, Settings, Auth/Onboarding
   ui/components/  shared cards, dialogs, report tables
   ui/theme/    Color.kt, Theme.kt, Type.kt
-  util/        Formatters, ImageUtils, NotificationHelper, ReportExporter, AuthHelper
+  util/        Formatters, ImageUtils, NotificationHelper, ReportExporter, AuthHelper, UpdateUrlValidator
 firestore.rules          security rules (default deny)
 firestore.test.js        rules unit tests (Firestore emulator)
 firebase-blueprint.json  data model description
-.github/workflows/       CI: rules tests, unit tests + lint, debug APK build
+.github/workflows/       CI: rules tests, unit tests + lint, signed release APK build
 ```
 
 ## Local setup
 
-1. **Prerequisites**: JDK 21, Gradle 9.3.1 (there is no Gradle wrapper in the repo), Android
+1. **Prerequisites**: JDK 21, Gradle 9.3.1 (`./gradlew` is included), Android
    SDK with API 36, and Node 20+ for the rules tests.
 2. **Firebase config**: put the project's `google-services.json` in `app/`. It is git-ignored
    and CI restores it from the `GOOGLE_SERVICES_JSON` secret.
@@ -86,14 +86,16 @@ and rejection of joins that do not carry the mess's invite code.
 
 ## CI
 
-`.github/workflows/build-apk.yml` runs three independent jobs on every push:
+`.github/workflows/build-apk.yml` runs three jobs:
 
 - **Firestore rules tests** – emulator + `firestore.test.js`.
-- **Unit tests & lint** – `testDebugUnitTest` and `lintDebug`. Lint is configured with
-  `abortOnError = false`; its findings are summarised in the job summary and uploaded as an
-  artifact.
-- **Build Debug APK** – builds `app-debug.apk` and publishes it to the `latest-apk` GitHub
-  release together with `version.json`, which the in-app update check reads.
+- **Unit tests & lint** – `testDebugUnitTest` and `lintDebug`. Lint findings are summarised in the
+  job summary and uploaded as an artifact.
+- **Build & publish signed release APK** – runs after both check jobs pass on `main`, `v*` tags, or
+  manual dispatch. Restores the upload keystore from `RELEASE_KEYSTORE_BASE64`, `STORE_PASSWORD`,
+  and `KEY_PASSWORD`, verifies its SHA-1 against `app/google-services.json`, builds
+  `messmate-release.apk`, and publishes it to the `latest-apk` GitHub release together with
+  `version.json` (including `sha256` and `signingSha256`) for the in-app update check.
 
 ## Release builds
 
@@ -108,21 +110,20 @@ STORE_PASSWORD=...
 KEY_PASSWORD=...                           # key alias: upload
 ```
 
-`gradle assembleRelease` then produces `app/build/outputs/apk/release/app-release.apk`.
+`./gradlew assembleRelease` then produces `app/build/outputs/apk/release/app-release.apk`.
 
-CI still ships the **debug** APK on purpose: the registered debug keystore's SHA-1 is the one
-listed in `google-services.json` for Google sign-in, and existing installs are signed with it.
-Switching the published APK to a release key requires registering that key's SHA-1 in Firebase
-and means existing users must uninstall before upgrading (Android refuses to update an app
-with a different signature).
+CI publishes the **signed release APK** (`messmate-release.apk`) and verifies that the signing
+certificate's SHA-1 is registered in `app/google-services.json` so Google Sign-In works. Users
+upgrading from older debug-signed builds must uninstall once before installing the release build
+(Android refuses to overwrite an app with a different signature).
 
 ## Data model and security notes
 
 - Collections: `users/{uid}`, `inviteCodes/{code}`, `messes/{messId}` with sub-collections
   `members`, `deposits`, `shopping`, `meals`, `mealRequests`, `alerts`, `monthReports/{monthKey}/reviews`.
-- Every record carries a denormalised `memberUids` list so members can run scoped queries; the
-  rules require the list to be short and duplicate-free and verify membership against the mess
-  document.
+- Sub-collection reads are authorized by parent mess membership (`isMessMember(messId)`).
+  Denormalised `memberUids` lists are kept short, duplicate-free, scoped to real mess members,
+  and must include the active manager.
 - Joining requires the invite code: the member document written in the join batch records
   `inviteCodeUsed`, and the rules only accept it when it equals the mess's invite code. App
   versions that predate this field cannot join until they are updated.
