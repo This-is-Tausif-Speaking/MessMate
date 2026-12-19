@@ -4,7 +4,6 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
 import kotlin.math.abs
-import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 
 object Formatters {
@@ -81,20 +80,24 @@ object Formatters {
     }
 
     fun formatMealCount(value: Double): String {
-        val roundedHalf = (value * 2.0).roundToInt() / 2.0
-        return if (abs(roundedHalf - roundedHalf.toLong().toDouble()) < 0.01) {
-            roundedHalf.toLong().toString()
+        if (!value.isFinite()) return "0"
+        val roundedHalfLong = (value * 2.0).roundToLong()
+        return if (roundedHalfLong % 2L == 0L) {
+            (roundedHalfLong / 2L).toString()
         } else {
-            String.format(Locale.US, "%.1f", roundedHalf)
+            String.format(Locale.US, "%.1f", roundedHalfLong / 2.0)
         }
     }
 
     fun formatCurrency(amount: Double): String {
-        val rounded = (amount * 100.0).roundToInt() / 100.0
-        return if (abs(rounded - rounded.toLong().toDouble()) < 0.01) {
-            String.format(Locale.US, "৳%,d", rounded.toLong())
+        if (!amount.isFinite()) return "৳0"
+        val roundedPaisa = (amount * 100.0).roundToLong()
+        val sign = if (roundedPaisa < 0L) "-" else ""
+        val absPaisa = if (roundedPaisa == Long.MIN_VALUE) Long.MAX_VALUE else abs(roundedPaisa)
+        return if (absPaisa % 100L == 0L) {
+            String.format(Locale.US, "%s৳%,d", sign, absPaisa / 100L)
         } else {
-            String.format(Locale.US, "৳%,.2f", rounded)
+            String.format(Locale.US, "%s৳%,.2f", sign, absPaisa / 100.0)
         }
     }
 

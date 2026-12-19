@@ -79,6 +79,7 @@ import androidx.compose.ui.res.stringResource
 @Composable
 fun DepositsScreen(
     data: MessDashboardData,
+    isBusy: Boolean = false,
     onOpenMenu: () -> Unit,
     onAddDeposit: (member: MessMember, amount: Double, dateStr: String, note: String) -> Unit,
     onDeleteDeposit: (String) -> Unit
@@ -302,7 +303,9 @@ fun DepositsScreen(
     if (showAddDialog && data.members.isNotEmpty()) {
         AddDepositDialog(
             members = data.members,
+            activeMonthKey = data.selectedMonthKey,
             defaultDateStr = data.selectedDateStr,
+            isBusy = isBusy,
             onDismiss = { showAddDialog = false },
             onConfirm = { member, amount, dateStr, note ->
                 onAddDeposit(member, amount, dateStr, note)
@@ -315,14 +318,22 @@ fun DepositsScreen(
 @Composable
 private fun AddDepositDialog(
     members: List<MessMember>,
+    activeMonthKey: String,
     defaultDateStr: String,
+    isBusy: Boolean,
     onDismiss: () -> Unit,
     onConfirm: (MessMember, Double, String, String) -> Unit
 ) {
-    var selectedMember by remember { mutableStateOf(members.first()) }
+    var selectedMemberUid by remember { mutableStateOf(members.first().uid) }
+    val selectedMember = members.firstOrNull { it.uid == selectedMemberUid } ?: members.first()
     var amountStr by remember { mutableStateOf("") }
     var dateStr by remember { mutableStateOf(defaultDateStr) }
     var note by remember { mutableStateOf("") }
+    var submitted by remember { mutableStateOf(false) }
+
+    val parsedAmount = amountStr.toDoubleOrNull() ?: 0.0
+    val isAmountValid = parsedAmount.isFinite() && parsedAmount > 0.0 && parsedAmount <= 1_000_000.0
+    val isDateValid = Formatters.isDateInMonth(dateStr.trim(), activeMonthKey)
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -335,7 +346,7 @@ private fun AddDepositDialog(
                     items(members, key = { it.uid }) { m ->
                         val selected = m.uid == selectedMember.uid
                         Surface(
-                            onClick = { selectedMember = m },
+                            onClick = { selectedMemberUid = m.uid },
                             shape = RoundedCornerShape(10.dp),
                             color = if (selected) PrimaryCoralSoft else NeutralCanvas,
                             border = BorderStroke(1.dp, if (selected) PrimaryCoral else OutlineSubtle)
@@ -351,8 +362,9 @@ private fun AddDepositDialog(
                 }
                 OutlinedTextField(
                     value = amountStr,
-                    onValueChange = { amountStr = it },
+                    onValueChange = { amountStr = Formatters.sanitizeAmountInput(it) },
                     label = { Text(stringResource(R.string.deposit_amount)) },
+                    isError = amountStr.isNotEmpty() && !isAmountValid,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     singleLine = true,
                     modifier = Modifier
@@ -361,14 +373,15 @@ private fun AddDepositDialog(
                 )
                 OutlinedTextField(
                     value = dateStr,
-                    onValueChange = { dateStr = it },
+                    onValueChange = { dateStr = it.take(10) },
                     label = { Text(stringResource(R.string.date_yyyy_mm_dd)) },
+                    isError = dateStr.isNotEmpty() && !isDateValid,
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(
                     value = note,
-                    onValueChange = { note = it },
+                    onValueChange = { note = it.take(200) },
                     label = { Text(stringResource(R.string.note_optional)) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
@@ -378,12 +391,12 @@ private fun AddDepositDialog(
         confirmButton = {
             Button(
                 onClick = {
-                    val amount = amountStr.toDoubleOrNull() ?: 0.0
-                    val validDate = dateStr.trim().matches(Regex("^[0-9]{4}-[0-9]{2}-[0-9]{2}$"))
-                    if (amount > 0.0 && validDate) {
-                        onConfirm(selectedMember, amount, dateStr.trim(), note)
+                    if (!submitted && !isBusy && isAmountValid && isDateValid) {
+                        submitted = true
+                        onConfirm(selectedMember, parsedAmount, dateStr.trim(), note.trim())
                     }
                 },
+                enabled = !submitted && !isBusy && isAmountValid && isDateValid,
                 colors = ButtonDefaults.buttonColors(containerColor = PrimaryCoral),
                 modifier = Modifier.testTag("confirm_add_deposit_button")
             ) {

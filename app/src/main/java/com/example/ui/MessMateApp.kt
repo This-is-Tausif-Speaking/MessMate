@@ -110,16 +110,19 @@ import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import com.example.util.AuthHelper
 import com.example.util.Formatters
+import com.example.util.ImageUtils
 import com.example.util.NotificationHelper
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.res.stringResource
 import androidx.annotation.StringRes
 
@@ -179,13 +182,21 @@ fun MessMateRoot(auth: FirebaseAuth = Firebase.auth) {
         if (!isSigningOut) {
             isSigningOut = true
             authSessionNonce += 1
-            AuthHelper.signOut(
-                credentialManager = credentialManager,
-                scope = scope,
-                onSignOutComplete = {
-                    isSigningOut = false
+            ImageUtils.clearCache()
+            scope.launch {
+                runCatching {
+                    withContext(Dispatchers.IO) {
+                        LocalMonthCache(context.applicationContext).clearAll()
+                    }
                 }
-            )
+                AuthHelper.signOut(
+                    credentialManager = credentialManager,
+                    scope = scope,
+                    onSignOutComplete = {
+                        isSigningOut = false
+                    }
+                )
+            }
         }
     }
 
@@ -263,13 +274,18 @@ private fun MessMateAuthenticatedShell(
         }
     }
 
+    var hasRequestedNotifPermission by rememberSaveable { mutableStateOf(false) }
     val notificationPermLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { /* handled gracefully by NotificationHelper */ }
 
     LaunchedEffect(uiState) {
         val ready = (uiState as? MessUiState.Ready)?.data ?: return@LaunchedEffect
-        if (ready.mess != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        if (ready.mess != null &&
+            !hasRequestedNotifPermission &&
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+        ) {
+            hasRequestedNotifPermission = true
             val granted = ContextCompat.checkSelfPermission(
                 context,
                 Manifest.permission.POST_NOTIFICATIONS
@@ -283,21 +299,24 @@ private fun MessMateAuthenticatedShell(
         if (latestAlert != null && latestAlert.sentByUid != currentUserId) {
             if (rolePrefs.getLastNotifiedAlertId(currentUserId, messId) != latestAlert.id) {
                 rolePrefs.setLastNotifiedAlertId(currentUserId, messId, latestAlert.id)
+                val alertNotifId = ("alert_${latestAlert.id}".hashCode() and 0x3FFFFFFF)
                 NotificationHelper.showNotification(
                     context = context,
-                    notificationId = latestAlert.id.hashCode(),
+                    notificationId = alertNotifId,
                     title = latestAlert.title,
                     body = latestAlert.message
                 )
             }
         }
-        val latestPublished = ready.activeMonthSummary?.publishedReport
-        if (latestPublished != null && !ready.isAuthorizedManager) {
+        val activeSummary = ready.activeMonthSummary
+        val latestPublished = activeSummary?.publishedReport
+        if (latestPublished != null && !activeSummary.isFromLocalCache && !ready.isAuthorizedManager) {
             if (rolePrefs.getLastNotifiedPublishedMonth(currentUserId, messId) != latestPublished.monthKey) {
                 rolePrefs.setLastNotifiedPublishedMonth(currentUserId, messId, latestPublished.monthKey)
+                val publishedNotifId = 0x40000000 or ("pub_${latestPublished.monthKey}".hashCode() and 0x3FFFFFFF)
                 NotificationHelper.showNotification(
                     context = context,
-                    notificationId = latestPublished.monthKey.hashCode(),
+                    notificationId = publishedNotifId,
                     title = context.getString(R.string.monthly_report_published),
                     body = context.getString(
                         R.string.monthly_report_published_body,
@@ -743,6 +762,7 @@ private fun DestinationContent(
         )
         MessDestination.DEPOSITS -> DepositsScreen(
             data = data,
+            isBusy = isBusy,
             onOpenMenu = onOpenMenu,
             onAddDeposit = { member, amount, date, note ->
                 viewModel.addDeposit(member, amount, date, note)
@@ -751,6 +771,7 @@ private fun DestinationContent(
         )
         MessDestination.SHOPPING -> ShoppingScreen(
             data = data,
+            isBusy = isBusy,
             onOpenMenu = onOpenMenu,
             onAddShopping = { title, amount, buyer, date ->
                 viewModel.addShopping(title, amount, buyer, date)

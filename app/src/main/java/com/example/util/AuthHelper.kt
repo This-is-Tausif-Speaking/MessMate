@@ -15,6 +15,7 @@ import androidx.credentials.exceptions.GetCredentialException
 import androidx.credentials.exceptions.GetCredentialProviderConfigurationException
 import androidx.credentials.exceptions.GetCredentialUnsupportedException
 import androidx.credentials.exceptions.NoCredentialException
+import com.example.BuildConfig
 import com.example.R
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
@@ -134,7 +135,9 @@ object AuthHelper {
                         primaryErr is GetCredentialUnsupportedException ||
                         primaryErr is GetCredentialProviderConfigurationException
                     ) {
-                        Log.w(TAG, "Primary SignInWithGoogle failed (${primaryErr::class.simpleName}), trying GetGoogleIdOption fallback", primaryErr)
+                        if (BuildConfig.DEBUG) {
+                            Log.w(TAG, "Primary SignInWithGoogle failed (${primaryErr::class.simpleName}), trying GetGoogleIdOption fallback", primaryErr)
+                        }
                         val fallbackOption = GetGoogleIdOption.Builder()
                             .setFilterByAuthorizedAccounts(false)
                             .setServerClientId(clientId)
@@ -157,7 +160,9 @@ object AuthHelper {
                     onAuthError("Unexpected credential type returned by Google Sign-In")
                 }
             } catch (e: GetCredentialCancellationException) {
-                Log.w(TAG, "Google Sign-In cancelled or dismissed: ${e.message}", e)
+                if (BuildConfig.DEBUG) {
+                    Log.w(TAG, "Google Sign-In cancelled or dismissed: ${e.message}", e)
+                }
                 val msg = e.message.orEmpty()
                 val looksLikeSystemOrConfigFailure =
                     msg.contains("28444") ||
@@ -167,30 +172,38 @@ object AuthHelper {
                         msg.contains("configuration", ignoreCase = true) ||
                         msg.contains("sha", ignoreCase = true)
                 if (looksLikeSystemOrConfigFailure) {
-                    val sha1 = getAppSigningSha1(context)
-                    val shaSuffix = if (sha1 != null) "\nApp SHA-1: $sha1" else ""
-                    onAuthError("Google Sign-In blocked/misconfigured: $msg$shaSuffix")
+                    val shaSuffix = debugShaSuffix(context)
+                    onAuthError(
+                        if (BuildConfig.DEBUG) {
+                            "Google Sign-In blocked/misconfigured: $msg$shaSuffix"
+                        } else {
+                            "Google Sign-In could not be completed. Please try again later."
+                        }
+                    )
                 } else {
                     onAuthCancelled()
                 }
             } catch (e: NoCredentialException) {
-                Log.w(TAG, "No Google credential available: ${e.message}", e)
-                val sha1 = getAppSigningSha1(context)
-                val shaSuffix = if (sha1 != null) "\nApp SHA-1: $sha1" else ""
+                if (BuildConfig.DEBUG) {
+                    Log.w(TAG, "No Google credential available: ${e.message}", e)
+                }
+                val shaSuffix = debugShaSuffix(context)
                 onAuthError(
                     "No Google account available or Google Sign-In rejected on this device. Make sure a Google account is signed in and Play Services is up to date.$shaSuffix"
                 )
             } catch (e: GetCredentialException) {
-                Log.e(TAG, "Google CredentialManager failed (${e::class.simpleName}): ${e.message}", e)
-                val sha1 = getAppSigningSha1(context)
-                val shaSuffix = if (sha1 != null) "\nApp SHA-1: $sha1" else ""
+                if (BuildConfig.DEBUG) {
+                    Log.e(TAG, "Google CredentialManager failed (${e::class.simpleName}): ${e.message}", e)
+                }
+                val shaSuffix = debugShaSuffix(context)
                 onAuthError("${e.localizedMessage ?: e::class.simpleName ?: "Google Sign-In failed"}$shaSuffix")
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Log.e(TAG, "Google Sign-In failed", e)
-                val sha1 = getAppSigningSha1(context)
-                val shaSuffix = if (sha1 != null) "\nApp SHA-1: $sha1" else ""
+                if (BuildConfig.DEBUG) {
+                    Log.e(TAG, "Google Sign-In failed", e)
+                }
+                val shaSuffix = debugShaSuffix(context)
                 onAuthError("${e.localizedMessage ?: "Google Sign-In failed"}$shaSuffix")
             }
         }
@@ -206,7 +219,9 @@ object AuthHelper {
                 try {
                     credentialManager.clearCredentialState(ClearCredentialStateRequest())
                 } catch (e: Exception) {
-                    Log.w(TAG, "Failed to clear credential state: ${e.message}")
+                    if (BuildConfig.DEBUG) {
+                        Log.w(TAG, "Failed to clear credential state: ${e.message}")
+                    }
                 } finally {
                     Firebase.auth.signOut()
                     withContext(Dispatchers.Main) {
@@ -215,5 +230,11 @@ object AuthHelper {
                 }
             }
         }
+    }
+
+    private fun debugShaSuffix(context: Context): String {
+        if (!BuildConfig.DEBUG) return ""
+        val sha1 = getAppSigningSha1(context)
+        return if (sha1 != null) "\nApp SHA-1: $sha1" else ""
     }
 }

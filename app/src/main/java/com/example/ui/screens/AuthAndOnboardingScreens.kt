@@ -199,6 +199,7 @@ fun RoleAuthScreen(
                         onClick = {
                             errorMessage = null
                             isLoading = true
+                            val previousRole = selectedRole
                             scope.launch {
                                 onPersistRoleBeforeSignIn(selectedRole)
                                 AuthHelper.onGoogleSignInClicked(
@@ -211,10 +212,12 @@ fun RoleAuthScreen(
                                     onAuthError = { msg ->
                                         isLoading = false
                                         errorMessage = msg
+                                        scope.launch { onPersistRoleBeforeSignIn(previousRole) }
                                     },
                                     scope = scope,
                                     onAuthCancelled = {
                                         isLoading = false
+                                        scope.launch { onPersistRoleBeforeSignIn(previousRole) }
                                     }
                                 )
                             }

@@ -69,6 +69,7 @@ import androidx.compose.ui.res.stringResource
 @Composable
 fun ShoppingScreen(
     data: MessDashboardData,
+    isBusy: Boolean = false,
     onOpenMenu: () -> Unit,
     onAddShopping: (title: String, amount: Double, buyer: MessMember, dateStr: String) -> Unit,
     onDeleteShopping: (String) -> Unit
@@ -242,7 +243,9 @@ fun ShoppingScreen(
     if (showAddDialog && data.members.isNotEmpty()) {
         AddShoppingDialog(
             members = data.members,
+            activeMonthKey = data.selectedMonthKey,
             defaultDateStr = data.selectedDateStr,
+            isBusy = isBusy,
             onDismiss = { showAddDialog = false },
             onConfirm = { title, amount, buyer, dateStr ->
                 onAddShopping(title, amount, buyer, dateStr)
@@ -255,14 +258,23 @@ fun ShoppingScreen(
 @Composable
 private fun AddShoppingDialog(
     members: List<MessMember>,
+    activeMonthKey: String,
     defaultDateStr: String,
+    isBusy: Boolean,
     onDismiss: () -> Unit,
     onConfirm: (String, Double, MessMember, String) -> Unit
 ) {
     var title by remember { mutableStateOf("") }
     var amountStr by remember { mutableStateOf("") }
-    var selectedBuyer by remember { mutableStateOf(members.first()) }
+    var selectedBuyerUid by remember { mutableStateOf(members.first().uid) }
+    val selectedBuyer = members.firstOrNull { it.uid == selectedBuyerUid } ?: members.first()
     var dateStr by remember { mutableStateOf(defaultDateStr) }
+    var submitted by remember { mutableStateOf(false) }
+
+    val parsedAmount = amountStr.toDoubleOrNull() ?: 0.0
+    val isAmountValid = parsedAmount.isFinite() && parsedAmount > 0.0 && parsedAmount <= 1_000_000.0
+    val isDateValid = Formatters.isDateInMonth(dateStr.trim(), activeMonthKey)
+    val isTitleValid = title.trim().isNotEmpty()
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -272,7 +284,7 @@ private fun AddShoppingDialog(
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(
                     value = title,
-                    onValueChange = { title = it },
+                    onValueChange = { title = it.take(160) },
                     label = { Text(stringResource(R.string.grocery_bazaar_items)) },
                     placeholder = { Text(stringResource(R.string.e_g_rice_5kg_chicken_oil_spices)) },
                     singleLine = true,
@@ -282,8 +294,9 @@ private fun AddShoppingDialog(
                 )
                 OutlinedTextField(
                     value = amountStr,
-                    onValueChange = { amountStr = it },
+                    onValueChange = { amountStr = Formatters.sanitizeAmountInput(it) },
                     label = { Text(stringResource(R.string.total_cost)) },
+                    isError = amountStr.isNotEmpty() && !isAmountValid,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     singleLine = true,
                     modifier = Modifier
@@ -295,7 +308,7 @@ private fun AddShoppingDialog(
                     items(members, key = { it.uid }) { m ->
                         val selected = m.uid == selectedBuyer.uid
                         Surface(
-                            onClick = { selectedBuyer = m },
+                            onClick = { selectedBuyerUid = m.uid },
                             shape = RoundedCornerShape(10.dp),
                             color = if (selected) PrimaryCoralSoft else NeutralCanvas,
                             border = BorderStroke(1.dp, if (selected) PrimaryCoral else OutlineSubtle)
@@ -311,8 +324,9 @@ private fun AddShoppingDialog(
                 }
                 OutlinedTextField(
                     value = dateStr,
-                    onValueChange = { dateStr = it },
+                    onValueChange = { dateStr = it.take(10) },
                     label = { Text(stringResource(R.string.date_yyyy_mm_dd)) },
+                    isError = dateStr.isNotEmpty() && !isDateValid,
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -321,12 +335,12 @@ private fun AddShoppingDialog(
         confirmButton = {
             Button(
                 onClick = {
-                    val amount = amountStr.toDoubleOrNull() ?: 0.0
-                    val validDate = dateStr.trim().matches(Regex("^[0-9]{4}-[0-9]{2}-[0-9]{2}$"))
-                    if (title.isNotBlank() && amount > 0.0 && validDate) {
-                        onConfirm(title, amount, selectedBuyer, dateStr.trim())
+                    if (!submitted && !isBusy && isTitleValid && isAmountValid && isDateValid) {
+                        submitted = true
+                        onConfirm(title.trim(), parsedAmount, selectedBuyer, dateStr.trim())
                     }
                 },
+                enabled = !submitted && !isBusy && isTitleValid && isAmountValid && isDateValid,
                 colors = ButtonDefaults.buttonColors(containerColor = PrimaryCoral),
                 modifier = Modifier.testTag("confirm_add_shopping_button")
             ) {

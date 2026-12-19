@@ -3,6 +3,8 @@ package com.example.data
 import android.content.Context
 import com.example.R
 import com.example.util.Formatters
+import com.example.util.ImageUtils
+import com.example.util.UpdateUrlValidator
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
@@ -12,9 +14,12 @@ import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.snapshots
+import java.io.ByteArrayOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.SecureRandom
+import java.util.UUID
+import kotlin.math.floor
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -99,10 +104,10 @@ class MessRepository(
                 val body = fetchHttpsTextWithRedirects(manifestUrl) ?: return@runCatching null
                 val json = JSONObject(body)
                 val code = json.optLong("latestVersionCode", 0L)
-                val name = json.optString("latestVersionName", "").trim()
+                val name = json.optString("latestVersionName", "").trim().take(40)
                 val updateUrl = json.optString("updateUrl", "").trim()
-                val notes = json.optString("releaseNotes", "").trim()
-                if (code > 0L && updateUrl.startsWith("https://")) {
+                val notes = json.optString("releaseNotes", "").trim().take(500)
+                if (code > 0L && UpdateUrlValidator.isAllowedApkUrl(updateUrl)) {
                     AppUpdateInfo(
                         id = "github_release",
                         latestVersionCode = code,
@@ -120,7 +125,7 @@ class MessRepository(
     private fun fetchHttpsTextWithRedirects(startUrl: String): String? {
         var currentUrl = startUrl
         repeat(5) {
-            if (!currentUrl.startsWith("https://")) return null
+            if (!UpdateUrlValidator.isAllowedManifestUrl(currentUrl)) return null
             val conn = (URL(currentUrl).openConnection() as? HttpURLConnection) ?: return null
             try {
                 conn.instanceFollowRedirects = false
@@ -134,12 +139,13 @@ class MessRepository(
                     val location = conn.getHeaderField("Location")?.trim() ?: return null
                     currentUrl = if (location.startsWith("/")) {
                         val base = URL(currentUrl)
-                        "${base.protocol}://${base.host}$location"
+                        val portPart = if (base.port != -1 && base.port != base.defaultPort) ":${base.port}" else ""
+                        "${base.protocol}://${base.host}$portPart$location"
                     } else {
                         location
                     }
                 } else if (code in 200..299) {
-                    return conn.inputStream.bufferedReader().use { it.readText() }
+                    return readBoundedUtf8(conn, MAX_MANIFEST_BYTES)
                 } else {
                     return null
                 }
@@ -150,17 +156,33 @@ class MessRepository(
         return null
     }
 
+    private fun readBoundedUtf8(conn: HttpURLConnection, maxBytes: Int): String? {
+        val out = ByteArrayOutputStream()
+        val buf = ByteArray(4096)
+        conn.inputStream.use { input ->
+            var total = 0
+            while (true) {
+                val read = input.read(buf)
+                if (read == -1) break
+                total += read
+                if (total > maxBytes) return null
+                out.write(buf, 0, read)
+            }
+        }
+        return out.toString(Charsets.UTF_8.name())
+    }
+
     suspend fun saveUserProfile(
         displayName: String,
         photoData: String
     ): Result<Unit> {
-        val uid = auth.currentUser?.uid ?: return Result.failure(IllegalStateException("Not signed in"))
-        val email = auth.currentUser?.email ?: ""
-        val path = "users/$uid"
+        val path = "users/${auth.currentUser?.uid ?: "unauthenticated"}"
         return try {
+            val uid = requireUserId()
+            val email = auth.currentUser?.email.orEmpty()
             val cleanName = displayName.trim().take(60)
             require(cleanName.isNotEmpty()) { "Name is required." }
-            require(photoData.isNotBlank()) { "Profile photo is required." }
+            require(isValidPhotoInput(photoData)) { "Profile photo is invalid or too large. Please pick another image." }
             val docRef = db.collection("users").document(uid)
             val snap = docRef.get().await()
             if (!snap.exists()) {
@@ -168,7 +190,7 @@ class MessRepository(
                     "uid" to uid,
                     "email" to email.take(160),
                     "displayName" to cleanName,
-                    "photoData" to photoData.take(120000),
+                    "photoData" to photoData,
                     "profileCompleted" to true,
                     "messId" to "",
                     "createdAt" to FieldValue.serverTimestamp(),
@@ -176,35 +198,42 @@ class MessRepository(
                 )
                 docRef.set(payload).await()
             } else {
-                docRef.update(
+                val batch = db.batch()
+                batch.update(
+                    docRef,
                     mapOf(
                         "displayName" to cleanName,
-                        "photoData" to photoData.take(120000),
+                        "photoData" to photoData,
                         "profileCompleted" to true,
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
-                ).await()
+                )
                 val existingMessId = snap.getString("messId").orEmpty()
-                if (existingMessId.isNotBlank()) {
+                if (existingMessId.isNotBlank() && existingMessId.matches(SAFE_ID_REGEX)) {
                     val messRef = db.collection("messes").document(existingMessId)
-                    messRef.collection("members").document(uid)
-                        .update(
+                    val messSnap = runCatching { messRef.get().await() }.getOrNull()
+                    val currentMembers = (messSnap?.get("memberUids") as? List<*>).orEmpty()
+                    if (messSnap != null && messSnap.exists() && uid in currentMembers) {
+                        batch.update(
+                            messRef.collection("members").document(uid),
                             mapOf(
                                 "name" to cleanName,
-                                "photoData" to photoData.take(120000),
+                                "photoData" to photoData,
                                 "updatedAt" to FieldValue.serverTimestamp()
                             )
-                        ).await()
-                    val messSnap = messRef.get().await()
-                    if (messSnap.exists() && messSnap.getString("activeManagerUid") == uid) {
-                        messRef.update(
-                            mapOf(
-                                "activeManagerName" to cleanName,
-                                "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                        if (messSnap.getString("activeManagerUid") == uid) {
+                            batch.update(
+                                messRef,
+                                mapOf(
+                                    "activeManagerName" to cleanName,
+                                    "updatedAt" to FieldValue.serverTimestamp()
+                                )
                             )
-                        ).await()
+                        }
                     }
                 }
+                batch.commit().await()
             }
             Result.success(Unit)
         } catch (e: CancellationException) {
@@ -240,15 +269,15 @@ class MessRepository(
         managerName: String,
         photoData: String
     ): Result<String> {
-        val uid = auth.currentUser?.uid ?: return Result.failure(IllegalStateException("Not signed in"))
-        val cleanMessName = messName.trim().take(80)
-        val cleanManagerName = managerName.trim().take(60)
-        if (cleanMessName.length < 2) return Result.failure(IllegalArgumentException("Mess name must be at least 2 characters."))
-        val messId = "mess_${System.currentTimeMillis()}_${(1000..9999).random()}"
-        val monthKey = Formatters.currentMonthKey()
-        val today = Formatters.currentDateStr()
-
+        val messId = "mess_${UUID.randomUUID().toString().replace("-", "").take(20)}"
         return try {
+            val uid = requireUserId()
+            val cleanMessName = messName.trim().take(80)
+            val cleanManagerName = managerName.trim().take(60)
+            if (cleanMessName.length < 2) return Result.failure(IllegalArgumentException("Mess name must be at least 2 characters."))
+            require(isValidPhotoInput(photoData)) { "Profile photo is invalid or too large. Please pick another image." }
+            val monthKey = Formatters.currentMonthKey()
+            val today = Formatters.currentDateStr()
             val code = generateUniqueInviteCode()
             val batch = db.batch()
             val inviteRef = db.collection("inviteCodes").document(code)
@@ -290,7 +319,7 @@ class MessRepository(
                     "uid" to uid,
                     "messId" to messId,
                     "name" to cleanManagerName,
-                    "photoData" to photoData.take(120000),
+                    "photoData" to photoData,
                     "mealActive" to true,
                     "joinedDateStr" to today,
                     "inviteCodeUsed" to code,
@@ -323,10 +352,11 @@ class MessRepository(
         memberName: String,
         photoData: String
     ): Result<String> {
-        val uid = auth.currentUser?.uid ?: return Result.failure(IllegalStateException("Not signed in"))
         val code = rawCode.trim().uppercase()
         if (code.length < 4) return Result.failure(IllegalArgumentException("Enter a valid invite code."))
         return try {
+            val uid = requireUserId()
+            require(isValidPhotoInput(photoData)) { "Profile photo is invalid or too large. Please pick another image." }
             val inviteSnap = db.collection("inviteCodes").document(code).get().await()
             if (!inviteSnap.exists()) {
                 return Result.failure(IllegalArgumentException("No mess found with invite code $code."))
@@ -365,7 +395,7 @@ class MessRepository(
                     "uid" to uid,
                     "messId" to messId,
                     "name" to memberName.trim().take(60),
-                    "photoData" to photoData.take(120000),
+                    "photoData" to photoData,
                     "mealActive" to true,
                     "joinedDateStr" to today,
                     // Security rules verify this code really belongs to the mess being joined.
@@ -592,10 +622,12 @@ class MessRepository(
     }
 
     suspend fun transferAdminRole(mess: MessWorkspace, targetMember: MessMember): Result<Unit> {
-        val uid = auth.currentUser?.uid ?: return Result.failure(IllegalStateException("Not signed in"))
         val path = "messes/${mess.id}"
         return try {
+            val uid = requireUserId()
             check(mess.activeManagerUid == uid) { "Only the active manager can transfer management." }
+            require(targetMember.uid in mess.memberUids) { "Target member must belong to this mess." }
+            require(targetMember.uid != uid) { "Select another mess member to transfer management." }
             val updatedManagers = mess.monthlyManagers.toMutableMap().apply {
                 put(mess.activeMonthKey, targetMember.name)
             }
@@ -754,41 +786,45 @@ class MessRepository(
         return try {
             val uid = requireUserId()
             require(Formatters.isDateInMonth(dateStr, monthKey)) { "Date must be a real day inside the selected month." }
-            val clampedRegular = regularMeals.coerceIn(0.0, 20.0)
-            val clampedGuest = guestMeals.coerceIn(0.0, 50.0)
-            val clampedHalf = halfMeals.coerceIn(0.0, 50.0)
+            require(isValidMealCount(regularMeals, 20.0)) { "Regular meals must be between 0 and 20 in half-meal steps." }
+            require(isValidMealCount(guestMeals, 50.0)) { "Guest meals must be between 0 and 50 in half-meal steps." }
+            require(isValidMealCount(halfMeals, 50.0)) { "Half meals must be between 0 and 50 in half-meal steps." }
             val docRef = db.collection("messes").document(messId).collection("meals").document(mealId)
-            val existing = docRef.get().await()
-            if (existing.exists()) {
-                docRef.update(
-                    mapOf(
-                        "regularMeals" to clampedRegular,
-                        "guestMeals" to clampedGuest,
-                        "halfMeals" to clampedHalf,
-                        "memberName" to member.name,
-                        "updatedByUid" to uid,
-                        "memberUids" to memberUids,
-                        "updatedAt" to FieldValue.serverTimestamp()
+            db.runTransaction { tx ->
+                val existing = tx.get(docRef)
+                if (existing.exists()) {
+                    tx.update(
+                        docRef,
+                        mapOf(
+                            "regularMeals" to regularMeals,
+                            "guestMeals" to guestMeals,
+                            "halfMeals" to halfMeals,
+                            "memberName" to member.name,
+                            "updatedByUid" to uid,
+                            "memberUids" to memberUids,
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
                     )
-                ).await()
-            } else {
-                docRef.set(
-                    mapOf(
-                        "messId" to messId,
-                        "monthKey" to monthKey,
-                        "dateStr" to dateStr,
-                        "memberUid" to member.uid,
-                        "memberName" to member.name,
-                        "regularMeals" to clampedRegular,
-                        "guestMeals" to clampedGuest,
-                        "halfMeals" to clampedHalf,
-                        "updatedByUid" to uid,
-                        "memberUids" to memberUids,
-                        "createdAt" to FieldValue.serverTimestamp(),
-                        "updatedAt" to FieldValue.serverTimestamp()
+                } else {
+                    tx.set(
+                        docRef,
+                        mapOf(
+                            "messId" to messId,
+                            "monthKey" to monthKey,
+                            "dateStr" to dateStr,
+                            "memberUid" to member.uid,
+                            "memberName" to member.name,
+                            "regularMeals" to regularMeals,
+                            "guestMeals" to guestMeals,
+                            "halfMeals" to halfMeals,
+                            "updatedByUid" to uid,
+                            "memberUids" to memberUids,
+                            "createdAt" to FieldValue.serverTimestamp(),
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
                     )
-                ).await()
-            }
+                }
+            }.await()
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -934,10 +970,10 @@ class MessRepository(
     ): Result<Unit> {
         val path = "messes/${mess.id}/monthReports/${summary.monthKey}"
         return try {
-            requireUserId()
+            val uid = requireUserId()
+            check(mess.activeManagerUid == uid) { "Only the active manager can publish monthly reports." }
             val reportRef = db.collection("messes").document(mess.id)
                 .collection("monthReports").document(summary.monthKey)
-            val existing = reportRef.get().await()
             val summariesPayload = summary.memberLedgers.map {
                 mapOf(
                     "uid" to it.member.uid,
@@ -951,38 +987,43 @@ class MessRepository(
                     "net" to it.netBalance
                 )
             }
-            if (existing.exists()) {
-                reportRef.update(
-                    mapOf(
-                        "managerUid" to mess.activeManagerUid,
-                        "managerName" to summary.managerName,
-                        "totalDeposits" to summary.totalDeposits,
-                        "totalShoppingCost" to summary.totalShoppingCost,
-                        "totalMeals" to summary.totalMeals,
-                        "mealRate" to summary.mealRate,
-                        "memberSummaries" to summariesPayload,
-                        "memberUids" to mess.memberUids,
-                        "updatedAt" to FieldValue.serverTimestamp()
+            db.runTransaction { tx ->
+                val existing = tx.get(reportRef)
+                if (existing.exists()) {
+                    tx.update(
+                        reportRef,
+                        mapOf(
+                            "managerUid" to uid,
+                            "managerName" to summary.managerName,
+                            "totalDeposits" to summary.totalDeposits,
+                            "totalShoppingCost" to summary.totalShoppingCost,
+                            "totalMeals" to summary.totalMeals,
+                            "mealRate" to summary.mealRate,
+                            "memberSummaries" to summariesPayload,
+                            "memberUids" to mess.memberUids,
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
                     )
-                ).await()
-            } else {
-                reportRef.set(
-                    mapOf(
-                        "messId" to mess.id,
-                        "monthKey" to summary.monthKey,
-                        "managerUid" to mess.activeManagerUid,
-                        "managerName" to summary.managerName,
-                        "totalDeposits" to summary.totalDeposits,
-                        "totalShoppingCost" to summary.totalShoppingCost,
-                        "totalMeals" to summary.totalMeals,
-                        "mealRate" to summary.mealRate,
-                        "memberSummaries" to summariesPayload,
-                        "memberUids" to mess.memberUids,
-                        "publishedAt" to FieldValue.serverTimestamp(),
-                        "updatedAt" to FieldValue.serverTimestamp()
+                } else {
+                    tx.set(
+                        reportRef,
+                        mapOf(
+                            "messId" to mess.id,
+                            "monthKey" to summary.monthKey,
+                            "managerUid" to uid,
+                            "managerName" to summary.managerName,
+                            "totalDeposits" to summary.totalDeposits,
+                            "totalShoppingCost" to summary.totalShoppingCost,
+                            "totalMeals" to summary.totalMeals,
+                            "mealRate" to summary.mealRate,
+                            "memberSummaries" to summariesPayload,
+                            "memberUids" to mess.memberUids,
+                            "publishedAt" to FieldValue.serverTimestamp(),
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
                     )
-                ).await()
-            }
+                }
+            }.await()
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -1000,42 +1041,47 @@ class MessRepository(
         comment: String,
         memberUids: List<String>
     ): Result<Unit> {
-        val uid = auth.currentUser?.uid ?: return Result.failure(IllegalStateException("Not signed in"))
-        val path = "messes/$messId/monthReports/$monthKey/reviews/$uid"
+        val fallbackPath = "messes/$messId/monthReports/$monthKey/reviews"
         return try {
+            val uid = requireUserId()
+            val path = "$fallbackPath/$uid"
             val clampedRating = rating.coerceIn(1, 5)
             val cleanComment = comment.trim().take(300)
             val reviewRef = db.document(path)
-            val existing = reviewRef.get().await()
-            if (existing.exists()) {
-                reviewRef.update(
-                    mapOf(
-                        "rating" to clampedRating,
-                        "comment" to cleanComment,
-                        "memberName" to memberName,
-                        "updatedAt" to FieldValue.serverTimestamp()
+            db.runTransaction { tx ->
+                val existing = tx.get(reviewRef)
+                if (existing.exists()) {
+                    tx.update(
+                        reviewRef,
+                        mapOf(
+                            "rating" to clampedRating,
+                            "comment" to cleanComment,
+                            "memberName" to memberName,
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
                     )
-                ).await()
-            } else {
-                reviewRef.set(
-                    mapOf(
-                        "messId" to messId,
-                        "monthKey" to monthKey,
-                        "reviewerUid" to uid,
-                        "memberName" to memberName,
-                        "rating" to clampedRating,
-                        "comment" to cleanComment,
-                        "memberUids" to memberUids,
-                        "createdAt" to FieldValue.serverTimestamp(),
-                        "updatedAt" to FieldValue.serverTimestamp()
+                } else {
+                    tx.set(
+                        reviewRef,
+                        mapOf(
+                            "messId" to messId,
+                            "monthKey" to monthKey,
+                            "reviewerUid" to uid,
+                            "memberName" to memberName,
+                            "rating" to clampedRating,
+                            "comment" to cleanComment,
+                            "memberUids" to memberUids,
+                            "createdAt" to FieldValue.serverTimestamp(),
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
                     )
-                ).await()
-            }
+                }
+            }.await()
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.WRITE, path)
+            handleFirestoreError(e, OperationType.WRITE, fallbackPath)
             Result.failure(e)
         }
     }
@@ -1069,5 +1115,18 @@ class MessRepository(
         if (exceptionToLog != null && auth.currentUser?.uid == uid) {
             handleFirestoreError(exceptionToLog, op, path)
         }
+    }
+
+    private fun isValidPhotoInput(photoData: String): Boolean =
+        photoData.isNotBlank() &&
+            photoData.length <= ImageUtils.MAX_PHOTO_DATA_LENGTH &&
+            (ImageUtils.isEmbeddedImageDataUri(photoData) || UpdateUrlValidator.isAllowedAvatarUrl(photoData))
+
+    private fun isValidMealCount(value: Double, max: Double): Boolean =
+        value.isFinite() && value >= 0.0 && value <= max && (value * 2.0) == floor(value * 2.0)
+
+    private companion object {
+        const val MAX_MANIFEST_BYTES = 65_536
+        val SAFE_ID_REGEX = Regex("^[a-zA-Z0-9_\\-]{1,128}$")
     }
 }

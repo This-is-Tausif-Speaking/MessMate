@@ -75,7 +75,7 @@ async function seedMessAndTwoMembers() {
       uid: MANAGER_UID,
       messId: MESS_ID,
       name: "Tariq",
-      photoData: "https://example.com/tariq.jpg",
+      photoData: "data:image/jpeg;base64,tariq",
       mealActive: true,
       joinedDateStr: DATE_STR,
       inviteCodeUsed: INVITE_CODE,
@@ -87,7 +87,7 @@ async function seedMessAndTwoMembers() {
       uid: MEMBER_UID,
       messId: MESS_ID,
       name: "Nabil",
-      photoData: "https://example.com/nabil.jpg",
+      photoData: "data:image/jpeg;base64,nabil",
       mealActive: true,
       joinedDateStr: DATE_STR,
       inviteCodeUsed: INVITE_CODE,
@@ -238,12 +238,12 @@ test("Manager can create deposits, shopping, and meals; regular member cannot", 
     })
   );
 
-  // Scoped queries succeed; unfiltered list queries fail
+  // Both legacy memberUids-scoped and parent-authorized list queries succeed for mess members.
   await assertSucceeds(
     memberDb.collection("messes").doc(MESS_ID).collection("deposits")
       .where("memberUids", "array-contains", MEMBER_UID).get()
   );
-  await assertFails(
+  await assertSucceeds(
     memberDb.collection("messes").doc(MESS_ID).collection("deposits").get()
   );
 });
@@ -285,23 +285,31 @@ test("App query shapes: memberUids-scoped month queries succeed, month-only quer
       .get()
   );
 
-  // Regression: the month filter alone cannot prove membership, so the whole
-  // query is denied (this is what broke login with "Unable to Load Mess").
-  await assertFails(
+  // Parent-mess authorization allows legitimate members to list without memberUids filters
+  // (preventing newly joined members from missing historical records).
+  await assertSucceeds(
     memberDb.collection("messes").doc(MESS_ID).collection("deposits")
       .where("monthKey", "==", MONTH_KEY)
       .get()
   );
-  await assertFails(
+  await assertSucceeds(
     memberDb.collection("messes").doc(MESS_ID).collection("members").get()
   );
 
-  // An outsider borrowing a member's uid in the filter still cannot read.
+  // An outsider borrowing a member's uid in the filter or running month-only queries still fails.
   await assertFails(
     outsiderDb.collection("messes").doc(MESS_ID).collection("deposits")
       .where("memberUids", "array-contains", MANAGER_UID)
       .where("monthKey", "==", MONTH_KEY)
       .get()
+  );
+  await assertFails(
+    outsiderDb.collection("messes").doc(MESS_ID).collection("deposits")
+      .where("monthKey", "==", MONTH_KEY)
+      .get()
+  );
+  await assertFails(
+    outsiderDb.collection("messes").doc(MESS_ID).collection("members").get()
   );
 });
 
@@ -701,4 +709,376 @@ test("Legacy breakfast fields are tolerated and half meals are range-checked", a
       updatedAt: now,
     })
   );
+});
+
+test("N-T01/N-T02: memberUids outsider injection and manager omission are rejected", async () => {
+  await seedMessAndTwoMembers();
+  const memberDb = testEnv.authenticatedContext(MEMBER_UID).firestore();
+  const outsiderDb = testEnv.authenticatedContext(OUTSIDER_UID).firestore();
+  const now = pastTime();
+
+  const baseReq = {
+    messId: MESS_ID,
+    monthKey: MONTH_KEY,
+    requesterUid: MEMBER_UID,
+    memberName: "Nabil",
+    requestedAction: "OFF",
+    effectiveDateStr: DATE_STR,
+    status: "PENDING",
+    createdAt: now,
+    updatedAt: now,
+  };
+
+  // Injecting outsider UID fails
+  await assertFails(
+    memberDb.collection("messes").doc(MESS_ID).collection("mealRequests").doc("req_bad1").set({
+      ...baseReq,
+      memberUids: [MEMBER_UID, MANAGER_UID, OUTSIDER_UID],
+    })
+  );
+
+  // Omitting active manager fails
+  await assertFails(
+    memberDb.collection("messes").doc(MESS_ID).collection("mealRequests").doc("req_bad2").set({
+      ...baseReq,
+      memberUids: [MEMBER_UID],
+    })
+  );
+
+  // Omitting self fails
+  await assertFails(
+    memberDb.collection("messes").doc(MESS_ID).collection("mealRequests").doc("req_bad3").set({
+      ...baseReq,
+      memberUids: [MANAGER_UID],
+    })
+  );
+
+  // Review injecting outsider fails
+  await assertFails(
+    memberDb.collection("messes").doc(MESS_ID).collection("monthReports").doc(MONTH_KEY)
+      .collection("reviews").doc(MEMBER_UID).set({
+        messId: MESS_ID,
+        monthKey: MONTH_KEY,
+        reviewerUid: MEMBER_UID,
+        memberName: "Nabil",
+        rating: 5,
+        comment: "Great",
+        memberUids: [MEMBER_UID, MANAGER_UID, OUTSIDER_UID],
+        createdAt: now,
+        updatedAt: now,
+      })
+  );
+
+  // Outsider still cannot read legitimate subcollection docs
+  await assertFails(outsiderDb.collection("messes").doc(MESS_ID).collection("mealRequests").get());
+});
+
+test("N-T03: Removed members lose write access to their own member card and past reviews", async () => {
+  await seedMessAndTwoMembers();
+  const now = pastTime(8000);
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await db.collection("messes").doc(MESS_ID).collection("monthReports").doc(MONTH_KEY)
+      .collection("reviews").doc(MEMBER_UID).set({
+        messId: MESS_ID,
+        monthKey: MONTH_KEY,
+        reviewerUid: MEMBER_UID,
+        memberName: "Nabil",
+        rating: 5,
+        comment: "Good month",
+        memberUids: [MANAGER_UID, MEMBER_UID],
+        createdAt: now,
+        updatedAt: now,
+      });
+    // Remove MEMBER_UID from parent mess membership
+    await db.collection("messes").doc(MESS_ID).update({
+      memberUids: [MANAGER_UID],
+      updatedAt: now,
+    });
+  });
+
+  const removedDb = testEnv.authenticatedContext(MEMBER_UID).firestore();
+  await assertFails(
+    removedDb.collection("messes").doc(MESS_ID).collection("members").doc(MEMBER_UID).update({
+      name: "Defaced",
+      updatedAt: pastTime(1000),
+    })
+  );
+  await assertFails(
+    removedDb.collection("messes").doc(MESS_ID).collection("monthReports").doc(MONTH_KEY)
+      .collection("reviews").doc(MEMBER_UID).update({
+        rating: 1,
+        comment: "Revenge",
+        memberName: "Nabil",
+        updatedAt: pastTime(1000),
+      })
+  );
+});
+
+test("N-T04/N-T05: inviteCodes hijacking and non-member manager transfer are rejected", async () => {
+  await seedMessAndTwoMembers();
+  const outsiderDb = testEnv.authenticatedContext(OUTSIDER_UID).firestore();
+  const mgrDb = testEnv.authenticatedContext(MANAGER_UID).firestore();
+  const now = pastTime();
+
+  // Outsider cannot bind a fake invite code to victim's messId
+  await assertFails(
+    outsiderDb.collection("inviteCodes").doc("HIJACK").set({
+      code: "HIJACK",
+      messId: MESS_ID,
+      messName: "Fake Mess",
+      creatorUid: OUTSIDER_UID,
+      activeManagerUid: OUTSIDER_UID,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Manager cannot transfer invite code ownership to a non-member UID
+  await assertFails(
+    mgrDb.collection("inviteCodes").doc(INVITE_CODE).update({
+      activeManagerUid: OUTSIDER_UID,
+      updatedAt: now,
+    })
+  );
+});
+
+test("N-T06/N-T07/N-T08: Dates, ex-member deposit updates, and meal step checks", async () => {
+  await seedMessAndTwoMembers();
+  const mgrDb = testEnv.authenticatedContext(MANAGER_UID).firestore();
+  const now = pastTime();
+
+  // Impossible calendar date (Feb 31) rejected
+  await assertFails(
+    mgrDb.collection("messes").doc(MESS_ID).collection("deposits").doc("dep_feb31").set({
+      messId: MESS_ID,
+      monthKey: "2026-02",
+      memberUid: MEMBER_UID,
+      memberName: "Nabil",
+      amount: 500,
+      dateStr: "2026-02-31",
+      recordedByUid: MANAGER_UID,
+      memberUids: [MANAGER_UID, MEMBER_UID],
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // dateStr outside monthKey rejected
+  await assertFails(
+    mgrDb.collection("messes").doc(MESS_ID).collection("shopping").doc("shop_mismatch").set({
+      messId: MESS_ID,
+      monthKey: MONTH_KEY,
+      title: "Rice",
+      amount: 500,
+      buyerUid: MANAGER_UID,
+      buyerName: "Tariq",
+      dateStr: "2026-10-15",
+      recordedByUid: MANAGER_UID,
+      memberUids: [MANAGER_UID, MEMBER_UID],
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Deposit attributed to outsider rejected on create
+  await assertFails(
+    mgrDb.collection("messes").doc(MESS_ID).collection("deposits").doc("dep_outsider").set({
+      messId: MESS_ID,
+      monthKey: MONTH_KEY,
+      memberUid: OUTSIDER_UID,
+      memberName: "Ghost",
+      amount: 500,
+      dateStr: DATE_STR,
+      recordedByUid: MANAGER_UID,
+      memberUids: [MANAGER_UID, MEMBER_UID],
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Manager can still update an ex-member's existing deposit without changing memberUid
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await db.collection("messes").doc(MESS_ID).collection("deposits").doc("dep_ex").set({
+      messId: MESS_ID,
+      monthKey: MONTH_KEY,
+      memberUid: "ex_member_uid",
+      memberName: "Ex Member",
+      amount: 1000,
+      dateStr: DATE_STR,
+      recordedByUid: MANAGER_UID,
+      memberUids: [MANAGER_UID, MEMBER_UID],
+      createdAt: pastTime(9000),
+      updatedAt: pastTime(9000),
+    });
+  });
+  await assertSucceeds(
+    mgrDb.collection("messes").doc(MESS_ID).collection("deposits").doc("dep_ex").update({
+      amount: 1200,
+      updatedAt: now,
+    })
+  );
+
+  // Arbitrary fractional meal count (1.37) rejected; whole/half Kotlin Doubles accepted
+  await assertFails(
+    mgrDb.collection("messes").doc(MESS_ID).collection("meals").doc(`${MONTH_KEY}_${DATE_STR}_${MEMBER_UID}`).set({
+      messId: MESS_ID,
+      monthKey: MONTH_KEY,
+      dateStr: DATE_STR,
+      memberUid: MEMBER_UID,
+      memberName: "Nabil",
+      regularMeals: 1.37,
+      guestMeals: 0.0,
+      halfMeals: 0.0,
+      updatedByUid: MANAGER_UID,
+      memberUids: [MANAGER_UID, MEMBER_UID],
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+});
+
+test("N-T09/N-T10/N-T11/N-T12/N-T15: monthReports managerUid, photoData schemes, users.messId, next-month mealRequests, and 3rd member history", async () => {
+  await seedMessAndTwoMembers();
+  const mgrDb = testEnv.authenticatedContext(MANAGER_UID).firestore();
+  const memberDb = testEnv.authenticatedContext(MEMBER_UID).firestore();
+  const now = pastTime();
+
+  // Spoofed managerUid on monthReport rejected
+  await assertFails(
+    mgrDb.collection("messes").doc(MESS_ID).collection("monthReports").doc(MONTH_KEY).set({
+      messId: MESS_ID,
+      monthKey: MONTH_KEY,
+      managerUid: OUTSIDER_UID,
+      managerName: "Fake",
+      totalDeposits: 1000,
+      totalShoppingCost: 800,
+      totalMeals: 20,
+      mealRate: 40,
+      memberSummaries: [],
+      memberUids: [MANAGER_UID, MEMBER_UID],
+      publishedAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Unbounded report total rejected
+  await assertFails(
+    mgrDb.collection("messes").doc(MESS_ID).collection("monthReports").doc(MONTH_KEY).set({
+      messId: MESS_ID,
+      monthKey: MONTH_KEY,
+      managerUid: MANAGER_UID,
+      managerName: "Tariq",
+      totalDeposits: 999999999,
+      totalShoppingCost: 800,
+      totalMeals: 20,
+      mealRate: 40,
+      memberSummaries: [],
+      memberUids: [MANAGER_UID, MEMBER_UID],
+      publishedAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Malicious/cleartext photoData rejected
+  for (const badPhoto of ["http://evil.example/a.png", "https://evil.example/track.png", "javascript:alert(1)", "not-an-image"]) {
+    await assertFails(
+      memberDb.collection("messes").doc(MESS_ID).collection("members").doc(MEMBER_UID).update({
+        photoData: badPhoto,
+        updatedAt: now,
+      })
+    );
+  }
+
+  // Valid Google avatar photoData accepted
+  await assertSucceeds(
+    memberDb.collection("messes").doc(MESS_ID).collection("members").doc(MEMBER_UID).update({
+      photoData: "https://lh3.googleusercontent.com/a/valid_avatar_token",
+      updatedAt: now,
+    })
+  );
+
+  // Invalid users.messId containing slash rejected
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await ctx.firestore().collection("users").doc(MEMBER_UID).set({
+      uid: MEMBER_UID,
+      email: "nabil@example.com",
+      displayName: "Nabil",
+      photoData: "data:image/jpeg;base64,nabil",
+      profileCompleted: true,
+      messId: "",
+      createdAt: pastTime(8000),
+      updatedAt: pastTime(8000),
+    });
+  });
+  await assertFails(
+    memberDb.collection("users").doc(MEMBER_UID).update({
+      messId: "../evil",
+      updatedAt: now,
+    })
+  );
+
+  // Next-month effectiveDateStr on mealRequest stays valid until Step 4 client cutover (N-06)
+  await assertSucceeds(
+    memberDb.collection("messes").doc(MESS_ID).collection("mealRequests").doc("req_next_month").set({
+      messId: MESS_ID,
+      monthKey: MONTH_KEY,
+      requesterUid: MEMBER_UID,
+      memberName: "Nabil",
+      requestedAction: "OFF",
+      effectiveDateStr: "2026-12-05",
+      status: "PENDING",
+      memberUids: [MANAGER_UID, MEMBER_UID],
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Seed historical deposit before 3rd member joins
+  await assertSucceeds(
+    mgrDb.collection("messes").doc(MESS_ID).collection("deposits").doc("dep_hist").set({
+      messId: MESS_ID,
+      monthKey: MONTH_KEY,
+      memberUid: MEMBER_UID,
+      memberName: "Nabil",
+      amount: 1500,
+      dateStr: DATE_STR,
+      recordedByUid: MANAGER_UID,
+      memberUids: [MANAGER_UID, MEMBER_UID],
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // 3rd member joins using current client's [manager, self] payload and can read historical deposit
+  const thirdUid = "member_uid_003";
+  const thirdDb = testEnv.authenticatedContext(thirdUid).firestore();
+  const joinBatch = thirdDb.batch();
+  joinBatch.set(thirdDb.collection("messes").doc(MESS_ID).collection("members").doc(thirdUid), {
+    uid: thirdUid,
+    messId: MESS_ID,
+    name: "Hasan",
+    photoData: "data:image/jpeg;base64,hasan",
+    mealActive: true,
+    joinedDateStr: DATE_STR,
+    inviteCodeUsed: INVITE_CODE,
+    memberUids: [MANAGER_UID, thirdUid],
+    createdAt: now,
+    updatedAt: now,
+  });
+  joinBatch.update(thirdDb.collection("messes").doc(MESS_ID), {
+    memberUids: [MANAGER_UID, MEMBER_UID, thirdUid],
+    updatedAt: now,
+  });
+  await assertSucceeds(joinBatch.commit());
+
+  const histSnap = await assertSucceeds(
+    thirdDb.collection("messes").doc(MESS_ID).collection("deposits")
+      .where("monthKey", "==", MONTH_KEY)
+      .get()
+  );
+  if (histSnap.size !== 1) {
+    throw new Error(`Expected 3rd member to see 1 historical deposit, got ${histSnap.size}`);
+  }
 });

@@ -82,6 +82,7 @@ fun LowBalanceAlertDialog(
             "Mess balance is running low (${Formatters.formatCurrency(remainingBalance)} remaining). Please submit your deposit soon."
         )
     }
+    var submitted by remember { mutableStateOf(false) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -116,11 +117,13 @@ fun LowBalanceAlertDialog(
         confirmButton = {
             Button(
                 onClick = {
-                    if (title.isNotBlank() && message.isNotBlank()) {
-                        onSendAlert(title, message)
+                    if (!submitted && title.isNotBlank() && message.isNotBlank()) {
+                        submitted = true
+                        onSendAlert(title.trim(), message.trim())
                         onDismiss()
                     }
                 },
+                enabled = !submitted && title.isNotBlank() && message.isNotBlank(),
                 colors = ButtonDefaults.buttonColors(containerColor = PrimaryCoral),
                 modifier = Modifier.testTag("confirm_send_alert_button")
             ) {
@@ -244,6 +247,8 @@ fun MealRequestDialog(
     }
     var dateStr by remember { mutableStateOf(defaultDateStr) }
     var reason by remember { mutableStateOf("") }
+    var submitted by remember { mutableStateOf(false) }
+    val validDate = Formatters.isValidDateStr(dateStr.trim())
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -283,8 +288,9 @@ fun MealRequestDialog(
                 }
                 OutlinedTextField(
                     value = dateStr,
-                    onValueChange = { dateStr = it },
+                    onValueChange = { dateStr = it.take(10) },
                     label = { Text(stringResource(R.string.effective_date_yyyy_mm_dd)) },
+                    isError = dateStr.isNotEmpty() && !validDate,
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -301,12 +307,13 @@ fun MealRequestDialog(
         confirmButton = {
             Button(
                 onClick = {
-                    val validDate = dateStr.trim().matches(Regex("^[0-9]{4}-[0-9]{2}-[0-9]{2}$"))
-                    if (validDate) {
-                        onSubmit(action, dateStr.trim(), reason)
+                    if (!submitted && validDate) {
+                        submitted = true
+                        onSubmit(action, dateStr.trim(), reason.trim())
                         onDismiss()
                     }
                 },
+                enabled = !submitted && validDate,
                 colors = ButtonDefaults.buttonColors(containerColor = PrimaryCoral),
                 modifier = Modifier.testTag("submit_meal_request_button")
             ) {
@@ -329,6 +336,7 @@ fun ReviewMonthDialog(
 ) {
     var rating by remember { mutableIntStateOf(existingRating.coerceIn(1, 5)) }
     var comment by remember { mutableStateOf(existingComment) }
+    var submitted by remember { mutableStateOf(false) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -369,9 +377,13 @@ fun ReviewMonthDialog(
         confirmButton = {
             Button(
                 onClick = {
-                    onSubmit(rating, comment)
-                    onDismiss()
+                    if (!submitted) {
+                        submitted = true
+                        onSubmit(rating, comment.trim())
+                        onDismiss()
+                    }
                 },
+                enabled = !submitted,
                 colors = ButtonDefaults.buttonColors(containerColor = PrimaryCoral),
                 modifier = Modifier.testTag("submit_month_review_button")
             ) {

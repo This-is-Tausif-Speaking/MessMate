@@ -71,6 +71,7 @@ import com.example.ui.theme.SuccessEmerald
 import com.example.ui.theme.SuccessSoft
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
+import com.example.util.UpdateUrlValidator
 import androidx.compose.ui.res.stringResource
 
 @Composable
@@ -98,17 +99,21 @@ fun SettingsScreen(
     val installedName = BuildConfig.VERSION_NAME
     val hasUpdate = updateInfo != null &&
         updateInfo.latestVersionCode > installedCode &&
-        updateInfo.updateUrl.startsWith("https://")
+        UpdateUrlValidator.isAllowedApkUrl(updateInfo.updateUrl)
 
     val launchApprovedUpdate: (String) -> Unit = { url ->
-        val opened = runCatching {
-            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
-            context.startActivity(intent)
-        }
-        if (opened.isSuccess) {
-            onShowMessage("Downloading update... Approve the Android installer prompt when download finishes.")
+        if (!UpdateUrlValidator.isAllowedApkUrl(url)) {
+            onShowMessage("Blocked untrusted update link.")
         } else {
-            onShowMessage("Unable to open update download link.")
+            val opened = runCatching {
+                val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+                context.startActivity(intent)
+            }
+            if (opened.isSuccess) {
+                onShowMessage("Opening download link... Approve the Android installer prompt once download finishes.")
+            } else {
+                onShowMessage("Unable to open update download link.")
+            }
         }
     }
 

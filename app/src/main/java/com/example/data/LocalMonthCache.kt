@@ -83,6 +83,9 @@ interface CachedMonthSummaryDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(item: CachedMonthSummaryEntity)
+
+    @Query("DELETE FROM cached_month_summaries")
+    suspend fun clearAll()
 }
 
 @Database(entities = [CachedMonthSummaryEntity::class], version = 1, exportSchema = false)
@@ -160,6 +163,10 @@ class LocalMonthCache(context: Context) {
                 updatedAtMillis = System.currentTimeMillis()
             )
         )
+    }
+
+    suspend fun clearAll() {
+        dao.clearAll()
     }
 
     private fun encodeMemberSummaries(list: List<PublishedMemberSummary>): String {

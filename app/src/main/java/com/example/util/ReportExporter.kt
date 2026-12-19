@@ -29,18 +29,20 @@ object ReportExporter {
 
         // Table 1: Meal Count Hisab
         sb.appendLine("*1. MEAL COUNT TABLE*")
-        sb.appendLine("Member | Regular | Guest | Total")
+        sb.appendLine("Member | Regular | Guest | Half | Total")
         summary.memberLedgers.forEach { ledger ->
             sb.appendLine(
                 "• ${ledger.member.name}: Reg ${Formatters.formatMealCount(ledger.regularMeals)} " +
                     "| Guest ${Formatters.formatMealCount(ledger.guestMeals)} " +
+                    "| Half ${Formatters.formatMealCount(ledger.halfMeals)} " +
                     "| Total ${Formatters.formatMealCount(ledger.totalMeals)}"
             )
         }
         val sumReg = summary.memberLedgers.sumOf { it.regularMeals }
         val sumGuest = summary.memberLedgers.sumOf { it.guestMeals }
+        val sumHalf = summary.memberLedgers.sumOf { it.halfMeals }
         sb.appendLine(
-            "Total: Reg ${Formatters.formatMealCount(sumReg)} | Guest ${Formatters.formatMealCount(sumGuest)} | All ${Formatters.formatMealCount(summary.totalMeals)}"
+            "Total: Reg ${Formatters.formatMealCount(sumReg)} | Guest ${Formatters.formatMealCount(sumGuest)} | Half ${Formatters.formatMealCount(sumHalf)} | All ${Formatters.formatMealCount(summary.totalMeals)}"
         )
         sb.appendLine()
 
@@ -94,9 +96,19 @@ object ReportExporter {
         context.startActivity(Intent.createChooser(intent, "Share Monthly Report"))
     }
 
+    private val SAFE_MONTH_KEY_REGEX = Regex("^[0-9]{4}-[0-9]{2}$")
+
+    private fun cleanPdfText(value: String): String =
+        value.replace(Regex("[\\p{Cntrl}\\r\\n\\t]+"), " ").trim()
+
     fun exportAndSharePdf(context: Context, messName: String, summary: MonthlySummary): Result<Unit> {
+        val safeMessName = cleanPdfText(messName).ifBlank { "MessMate" }
+        val safeManagerName = cleanPdfText(summary.managerName).ifBlank { "Manager" }
+        val safeMonthKey = if (SAFE_MONTH_KEY_REGEX.matches(summary.monthKey)) summary.monthKey else "report"
+        var document: PdfDocument? = null
         return try {
-            val document = PdfDocument()
+            document = PdfDocument()
+            val pdfDoc = document
             val pageWidth = 595
             val pageHeight = 842
             val leftMargin = 34f
@@ -160,7 +172,7 @@ object ReportExporter {
             }
 
             var pageNumber = 1
-            var currentPage = document.startPage(PdfDocument.PageInfo.Builder(pageWidth, pageHeight, pageNumber).create())
+            var currentPage = pdfDoc.startPage(PdfDocument.PageInfo.Builder(pageWidth, pageHeight, pageNumber).create())
             var canvas: Canvas = currentPage.canvas
             var y = 0f
 
@@ -168,20 +180,20 @@ object ReportExporter {
                 if (!isContinuation) {
                     canvas.drawRect(0f, 0f, pageWidth.toFloat(), 98f, headerBgPaint)
                     canvas.drawRect(0f, 94f, pageWidth.toFloat(), 100f, coralPaint)
-                    canvas.drawText(messName, leftMargin, 40f, titlePaint)
+                    canvas.drawText(safeMessName.take(40), leftMargin, 40f, titlePaint)
                     canvas.drawText(
                         "Monthly Meal & Expense Report • ${Formatters.formatMonthLabel(summary.monthKey)}",
                         leftMargin,
                         61f,
                         subTitlePaint
                     )
-                    canvas.drawText("Mess Manager: ${summary.managerName}", leftMargin, 80f, subTitlePaint)
+                    canvas.drawText("Mess Manager: ${safeManagerName.take(40)}", leftMargin, 80f, subTitlePaint)
                     y = 124f
                 } else {
                     canvas.drawRect(0f, 0f, pageWidth.toFloat(), 48f, headerBgPaint)
                     canvas.drawRect(0f, 45f, pageWidth.toFloat(), 48f, coralPaint)
                     canvas.drawText(
-                        "$messName • ${Formatters.formatMonthLabel(summary.monthKey)} (Page $pageNumber)",
+                        "${safeMessName.take(36)} • ${Formatters.formatMonthLabel(summary.monthKey)} (Page $pageNumber)",
                         leftMargin,
                         30f,
                         subTitlePaint
@@ -192,9 +204,9 @@ object ReportExporter {
 
             fun ensureSpace(neededHeight: Float) {
                 if (y + neededHeight > 795f) {
-                    document.finishPage(currentPage)
+                    pdfDoc.finishPage(currentPage)
                     pageNumber += 1
-                    currentPage = document.startPage(
+                    currentPage = pdfDoc.startPage(
                         PdfDocument.PageInfo.Builder(pageWidth, pageHeight, pageNumber).create()
                     )
                     canvas = currentPage.canvas
@@ -230,30 +242,34 @@ object ReportExporter {
             y += 10f
             canvas.drawRect(leftMargin, y, rightMargin, y + 22f, tableHeaderBgPaint)
             canvas.drawText("Member", leftMargin + 6f, y + 15f, thPaint)
-            canvas.drawText("Regular", 270f, y + 15f, thPaint)
-            canvas.drawText("Guest", 370f, y + 15f, thPaint)
-            canvas.drawText("Total Meals", 465f, y + 15f, thPaint)
+            canvas.drawText("Regular", 230f, y + 15f, thPaint)
+            canvas.drawText("Guest", 315f, y + 15f, thPaint)
+            canvas.drawText("Half (0.5)", 390f, y + 15f, thPaint)
+            canvas.drawText("Total Meals", 475f, y + 15f, thPaint)
             y += 22f
             canvas.drawLine(leftMargin, y, rightMargin, y, linePaint)
 
             summary.memberLedgers.forEach { ledger ->
                 ensureSpace(24f)
                 y += 16f
-                canvas.drawText(ledger.member.name.take(26), leftMargin + 6f, y, boldBodyPaint)
-                canvas.drawText(Formatters.formatMealCount(ledger.regularMeals), 270f, y, bodyPaint)
-                canvas.drawText(Formatters.formatMealCount(ledger.guestMeals), 370f, y, bodyPaint)
-                canvas.drawText(Formatters.formatMealCount(ledger.totalMeals), 465f, y, boldBodyPaint)
+                canvas.drawText(cleanPdfText(ledger.member.name).take(22), leftMargin + 6f, y, boldBodyPaint)
+                canvas.drawText(Formatters.formatMealCount(ledger.regularMeals), 230f, y, bodyPaint)
+                canvas.drawText(Formatters.formatMealCount(ledger.guestMeals), 315f, y, bodyPaint)
+                canvas.drawText(Formatters.formatMealCount(ledger.halfMeals), 390f, y, bodyPaint)
+                canvas.drawText(Formatters.formatMealCount(ledger.totalMeals), 475f, y, boldBodyPaint)
                 y += 7f
                 canvas.drawLine(leftMargin, y, rightMargin, y, linePaint)
             }
             ensureSpace(26f)
             val totalReg = summary.memberLedgers.sumOf { it.regularMeals }
             val totalGuest = summary.memberLedgers.sumOf { it.guestMeals }
+            val totalHalf = summary.memberLedgers.sumOf { it.halfMeals }
             canvas.drawRect(leftMargin, y, rightMargin, y + 22f, totalRowBgPaint)
             canvas.drawText("TOTAL", leftMargin + 6f, y + 15f, boldBodyPaint)
-            canvas.drawText(Formatters.formatMealCount(totalReg), 270f, y + 15f, boldBodyPaint)
-            canvas.drawText(Formatters.formatMealCount(totalGuest), 370f, y + 15f, boldBodyPaint)
-            canvas.drawText(Formatters.formatMealCount(summary.totalMeals), 465f, y + 15f, boldBodyPaint)
+            canvas.drawText(Formatters.formatMealCount(totalReg), 230f, y + 15f, boldBodyPaint)
+            canvas.drawText(Formatters.formatMealCount(totalGuest), 315f, y + 15f, boldBodyPaint)
+            canvas.drawText(Formatters.formatMealCount(totalHalf), 390f, y + 15f, boldBodyPaint)
+            canvas.drawText(Formatters.formatMealCount(summary.totalMeals), 475f, y + 15f, boldBodyPaint)
             y += 38f
 
             // ================= TABLE 2: DEPOSIT HISAB =================
@@ -279,8 +295,8 @@ object ReportExporter {
                     else -> "No deposits"
                 }
                 y += 16f
-                canvas.drawText(ledger.member.name.take(20), leftMargin + 6f, y, boldBodyPaint)
-                canvas.drawText(entryDesc.take(34), 200f, y, bodyPaint)
+                canvas.drawText(cleanPdfText(ledger.member.name).take(20), leftMargin + 6f, y, boldBodyPaint)
+                canvas.drawText(cleanPdfText(entryDesc).take(34), 200f, y, bodyPaint)
                 canvas.drawText(Formatters.formatCurrency(ledger.totalPaid), 460f, y, boldBodyPaint)
                 y += 7f
                 canvas.drawLine(leftMargin, y, rightMargin, y, linePaint)
@@ -312,7 +328,7 @@ object ReportExporter {
                 }
                 val netPaint = if (ledger.netBalance >= 0) greenPaint else redPaint
                 y += 16f
-                canvas.drawText(ledger.member.name.take(22), leftMargin + 6f, y, boldBodyPaint)
+                canvas.drawText(cleanPdfText(ledger.member.name).take(22), leftMargin + 6f, y, boldBodyPaint)
                 canvas.drawText(Formatters.formatCurrency(ledger.totalPaid), 210f, y, bodyPaint)
                 canvas.drawText(Formatters.formatCurrency(ledger.mealCost), 325f, y, bodyPaint)
                 canvas.drawText(netStr, 445f, y, netPaint)
@@ -327,14 +343,20 @@ object ReportExporter {
             canvas.drawText(Formatters.formatCurrency(totalCost), 325f, y + 15f, boldBodyPaint)
             canvas.drawText("Bal: ${Formatters.formatCurrency(summary.remainingMessBalance)}", 445f, y + 15f, boldBodyPaint)
 
-            document.finishPage(currentPage)
+            pdfDoc.finishPage(currentPage)
 
             val dir = File(context.cacheDir, "reports").apply { mkdirs() }
-            val pdfFile = File(dir, "MessMate_${summary.monthKey}.pdf")
-            FileOutputStream(pdfFile).use { out ->
-                document.writeTo(out)
+            dir.listFiles()?.forEach { existing ->
+                if (existing.isFile && existing.name.endsWith(".pdf")) {
+                    existing.delete()
+                }
             }
-            document.close()
+            val pdfFile = File(dir, "MessMate_$safeMonthKey.pdf")
+            FileOutputStream(pdfFile).use { out ->
+                pdfDoc.writeTo(out)
+            }
+            pdfDoc.close()
+            document = null
 
             val uri = FileProvider.getUriForFile(
                 context,
@@ -344,13 +366,15 @@ object ReportExporter {
             val shareIntent = Intent(Intent.ACTION_SEND).apply {
                 type = "application/pdf"
                 putExtra(Intent.EXTRA_STREAM, uri)
-                putExtra(Intent.EXTRA_SUBJECT, "$messName Report ${summary.monthKey}")
+                putExtra(Intent.EXTRA_SUBJECT, "$safeMessName Report $safeMonthKey")
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
             context.startActivity(Intent.createChooser(shareIntent, "Share PDF Report"))
             Result.success(Unit)
         } catch (e: Exception) {
             Result.failure(e)
+        } finally {
+            runCatching { document?.close() }
         }
     }
 }

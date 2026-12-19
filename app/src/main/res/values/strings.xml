@@ -15,7 +15,7 @@
     <string name="app_version_updates">App Version &amp; Updates</string>
     <string name="approve">Approve</string>
     <string name="approve_install">Approve &amp; Install</string>
-    <string name="approve_to_automatically_download_the_new_update_and_launch_the_android_installer">Approve to automatically download the new update and launch the Android installer.</string>
+    <string name="approve_to_automatically_download_the_new_update_and_launch_the_android_installer">Approve to download the verified update APK and launch the Android installer.</string>
     <string name="auto_split_formula_meal_rate_total_shopping_total_meals">Auto-Split Formula: Meal Rate = Total Shopping (%1$s) ÷ Total Meals (%2$s) = %3$s</string>
     <string name="avatar">%1$s avatar</string>
     <string name="back_to_dashboard">Back to Dashboard</string>

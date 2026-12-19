@@ -25,7 +25,9 @@ import com.example.data.ShoppingEntry
 import com.example.data.TransactionItem
 import com.example.data.UserProfile
 import com.example.util.Formatters
+import com.example.util.UpdateUrlValidator
 import com.google.firebase.firestore.FirebaseFirestoreException
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -50,6 +52,8 @@ import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 sealed interface MessUiState {
     data object Loading : MessUiState
@@ -124,7 +128,9 @@ class MessViewModel(
                     .firstOrNull()
                 if (firestoreError == null && error is CancellationException) throw error
                 val root = firestoreError ?: error
-                Log.w(tag, "Stream error", root)
+                if (BuildConfig.DEBUG) {
+                    Log.w(tag, "Stream error", root)
+                }
                 emit(Result.failure(root))
             }
 
@@ -204,13 +210,21 @@ class MessViewModel(
             MonthTarget(messRes.exceptionOrNull(), messRes.getOrNull()?.id, monthKey)
         }.distinctUntilChanged()
 
-    private val liveMonthFlow: Flow<Result<MonthRecords>> =
+    private data class MonthKeyedResult(
+        val messId: String?,
+        val result: Result<MonthRecords>
+    )
+
+    private val liveMonthFlow: Flow<MonthKeyedResult> =
         monthTargetFlow.flatMapLatest { target ->
             val messId = target.messId
             when {
-                target.error != null -> flowOf(Result.failure(target.error))
+                target.error != null -> flowOf(MonthKeyedResult(messId, Result.failure(target.error)))
                 messId == null -> flowOf(
-                    Result.success(MonthRecords(target.monthKey, emptyList(), emptyList(), emptyList()))
+                    MonthKeyedResult(
+                        null,
+                        Result.success(MonthRecords(target.monthKey, emptyList(), emptyList(), emptyList()))
+                    )
                 )
                 else -> {
                     val dFlow = repository.observeDeposits(messId, target.monthKey).unwrapFirestoreError("MessVM_Deposits")
@@ -219,7 +233,7 @@ class MessViewModel(
                     combine(dFlow, sFlow, mlFlow) { deposits, shopping, meals ->
                         val firstErr = listOf(deposits, shopping, meals)
                             .firstOrNull { it.isFailure }?.exceptionOrNull()
-                        if (firstErr != null) {
+                        val res = if (firstErr != null) {
                             Result.failure(firstErr)
                         } else {
                             Result.success(
@@ -231,14 +245,16 @@ class MessViewModel(
                                 )
                             )
                         }
+                        MonthKeyedResult(messId, res)
                     }
                 }
             }
         }
 
-    // Every month that has been loaded in this session (live month + months fetched for history).
-    private val monthRecords = MutableStateFlow<Map<String, MonthRecords>>(emptyMap())
+    // Keyed by (messId, monthKey) so switching messes can never bleed cached month data across messes.
+    private val monthRecords = MutableStateFlow<Map<Pair<String, String>, MonthRecords>>(emptyMap())
     private val monthError = MutableStateFlow<Throwable?>(null)
+    private val mealWriteMutexes = ConcurrentHashMap<String, Mutex>()
 
     private val reviewsFlow: Flow<Result<List<MonthReview>>> =
         combine(activeMessFlow, _selectedMonthKey) { messRes, monthKey ->
@@ -253,12 +269,12 @@ class MessViewModel(
         _remoteReleaseUpdate
     ) { firestoreUpdate, githubUpdate ->
         listOfNotNull(firestoreUpdate, githubUpdate)
-            .filter { it.updateUrl.startsWith("https://") }
+            .filter { UpdateUrlValidator.isAllowedApkUrl(it.updateUrl) }
             .maxByOrNull { it.latestVersionCode }
     }.onStart { emit(null) }
 
     private data class AuxState(
-        val monthRecords: Map<String, MonthRecords>,
+        val monthRecords: Map<Pair<String, String>, MonthRecords>,
         val monthError: Throwable?,
         val reviews: Result<List<MonthReview>>,
         val monthKey: String,
@@ -332,9 +348,11 @@ class MessViewModel(
         val isAuthorizedManager = (role == LoginRole.MANAGER && isManagerUid)
 
         // Build summaries across all known months (loaded live data + published + cached fallback)
+        val messRecords = aux.monthRecords.filterKeys { it.first == mess.id }
+            .mapKeys { it.key.second }
         val allMonthKeys = (
             listOf(monthKey, mess.activeMonthKey, Formatters.currentMonthKey()) +
-                aux.monthRecords.values.filter { it.hasData }.map { it.monthKey } +
+                messRecords.values.filter { it.hasData }.map { it.monthKey } +
                 bundle.reports.map { it.monthKey } +
                 bundle.cachedReports.map { it.monthKey }
             ).filter { it.isNotBlank() }.distinct().sortedDescending()
@@ -344,7 +362,7 @@ class MessViewModel(
                 monthKey = mKey,
                 mess = mess,
                 members = bundle.members,
-                records = aux.monthRecords[mKey],
+                records = messRecords[mKey],
                 published = bundle.reports.firstOrNull { it.monthKey == mKey },
                 cached = bundle.cachedReports.firstOrNull { it.monthKey == mKey }
             )
@@ -353,7 +371,7 @@ class MessViewModel(
         val selectedSummary = allSummaries.firstOrNull { it.monthKey == monthKey }
             ?: allSummaries.firstOrNull()
 
-        val selectedRecords = aux.monthRecords[monthKey]
+        val selectedRecords = messRecords[monthKey]
         val monthDeposits = selectedRecords?.deposits.orEmpty()
             .sortedByDescending { it.createdAt?.toDate()?.time ?: 0L }
         val monthShopping = selectedRecords?.shopping.orEmpty()
@@ -425,15 +443,18 @@ class MessViewModel(
     init {
         checkForUpdatesInternal(notifyUser = false)
 
-        // Keep the selected month's live data in the in-memory month store.
+        // Keep the selected month's live data in the in-memory month store scoped to its mess.
         viewModelScope.launch {
-            liveMonthFlow.collect { res ->
-                val records = res.getOrNull()
+            liveMonthFlow.collect { keyed ->
+                val records = keyed.result.getOrNull()
                 if (records != null) {
                     monthError.value = null
-                    monthRecords.update { current -> current + (records.monthKey to records) }
+                    val messId = keyed.messId
+                    if (messId != null) {
+                        monthRecords.update { current -> current + ((messId to records.monthKey) to records) }
+                    }
                 } else {
-                    monthError.value = res.exceptionOrNull()
+                    monthError.value = keyed.result.exceptionOrNull()
                 }
             }
         }
@@ -490,7 +511,7 @@ class MessViewModel(
         val inEffect = approved.filter { it.effectiveDateStr.isNotBlank() && it.effectiveDateStr <= dateStr }
         val latest = inEffect.maxWithOrNull(
             compareBy<MealRequest> { it.effectiveDateStr }.thenBy { it.createdAt?.toDate()?.time ?: 0L }
-        ) ?: return true
+        ) ?: return member.mealActive
         return latest.actionEnum == MealRequestAction.ON
     }
 
@@ -604,9 +625,14 @@ class MessViewModel(
                     _remoteReleaseUpdate.value = remote
                 }
                 if (notifyUser) {
-                    val best = (uiState.value as? MessUiState.Ready)?.data?.appUpdateInfo ?: remote
+                    val best = listOfNotNull(
+                        remote,
+                        (uiState.value as? MessUiState.Ready)?.data?.appUpdateInfo
+                    )
+                        .filter { UpdateUrlValidator.isAllowedApkUrl(it.updateUrl) }
+                        .maxByOrNull { it.latestVersionCode }
                     val installedCode = BuildConfig.VERSION_CODE.toLong()
-                    if (best != null && best.latestVersionCode > installedCode && best.updateUrl.startsWith("https://")) {
+                    if (best != null && best.latestVersionCode > installedCode) {
                         _snackbarMessage.value = "Update v${best.latestVersionName.ifBlank { best.latestVersionCode }} is ready!"
                     } else {
                         _snackbarMessage.value = "You are using the latest version (Build $installedCode)."
@@ -659,6 +685,9 @@ class MessViewModel(
             return
         }
         val known = monthRecords.value.keys
+            .filter { it.first == mess.id }
+            .map { it.second }
+            .toSet()
         val summarized = data.allMonthSummaries
             .filter { it.totalDeposits > 0.0 || it.totalShoppingCost > 0.0 || it.totalMeals > 0.0 }
             .map { it.monthKey }
@@ -682,11 +711,13 @@ class MessViewModel(
                                 } catch (e: CancellationException) {
                                     throw e
                                 } catch (e: Exception) {
-                                    Log.w("MessVM_History", "Could not load $monthKey", e)
+                                    if (BuildConfig.DEBUG) {
+                                        Log.w("MessVM_History", "Could not load $monthKey", e)
+                                    }
                                     null
                                 }
                                 if (records != null) {
-                                    monthRecords.update { current -> current + (monthKey to records) }
+                                    monthRecords.update { current -> current + ((mess.id to monthKey) to records) }
                                 }
                             }
                         }.awaitAll()
@@ -759,17 +790,21 @@ class MessViewModel(
     ) {
         val data = (uiState.value as? MessUiState.Ready)?.data ?: return
         val mess = data.mess ?: return
+        val lockKey = "${mess.id}_${dateStr}_${member.uid}"
+        val mutex = mealWriteMutexes.getOrPut(lockKey) { Mutex() }
         runAction(null) {
-            repository.upsertDailyMeal(
-                messId = mess.id,
-                monthKey = data.selectedMonthKey,
-                dateStr = dateStr,
-                member = member,
-                regularMeals = regularMeals,
-                guestMeals = guestMeals,
-                halfMeals = halfMeals,
-                memberUids = mess.memberUids
-            )
+            mutex.withLock {
+                repository.upsertDailyMeal(
+                    messId = mess.id,
+                    monthKey = data.selectedMonthKey,
+                    dateStr = dateStr,
+                    member = member,
+                    regularMeals = regularMeals,
+                    guestMeals = guestMeals,
+                    halfMeals = halfMeals,
+                    memberUids = mess.memberUids
+                )
+            }
         }
     }
 
@@ -777,13 +812,19 @@ class MessViewModel(
         val data = (uiState.value as? MessUiState.Ready)?.data ?: return
         val mess = data.mess ?: return
         val memberName = data.currentMember?.name ?: data.userProfile?.displayName ?: "Member"
+        val cleanDate = effectiveDateStr.trim()
+        val requestMonthKey = if (Formatters.isValidDateStr(cleanDate)) {
+            cleanDate.substring(0, 7)
+        } else {
+            data.selectedMonthKey
+        }
         runAction("Meal ${action.name} request sent for Manager approval") {
             repository.submitMealRequest(
                 messId = mess.id,
-                monthKey = data.selectedMonthKey,
+                monthKey = requestMonthKey,
                 memberName = memberName,
                 action = action,
-                effectiveDateStr = effectiveDateStr,
+                effectiveDateStr = cleanDate,
                 reason = reason,
                 memberUids = mess.memberUids
             )

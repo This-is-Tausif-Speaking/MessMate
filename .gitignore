@@ -29,3 +29,5 @@ node_modules/
 *.jks
 *.keystore
 *.p12
+debug.keystore.base64
+*.base64

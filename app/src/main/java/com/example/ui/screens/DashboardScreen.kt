@@ -44,7 +44,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -104,6 +108,7 @@ fun DashboardScreen(
     onShowMessage: (String) -> Unit
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val mess = data.mess ?: return
     val summary = data.activeMonthSummary ?: return
 
@@ -433,7 +438,7 @@ fun DashboardScreen(
             val myLedger = summary.memberLedgers.firstOrNull { it.member.uid == data.currentUserId }
             val myPaid = myLedger?.totalPaid ?: 0.0
             val myMeals = myLedger?.totalMeals ?: 0.0
-            val myMealActive = data.currentMember?.mealActive ?: true
+            val myMealActive = data.currentMemberMealActive
 
             item {
                 UserHeroPersonalCard(
@@ -752,7 +757,7 @@ fun DashboardScreen(
 
     if (showMealRequestDialog) {
         MealRequestDialog(
-            currentlyActive = data.currentMember?.mealActive ?: true,
+            currentlyActive = data.currentMemberMealActive,
             defaultDateStr = data.selectedDateStr,
             onDismiss = { showMealRequestDialog = false },
             onSubmit = onSubmitMealRequest
@@ -778,9 +783,13 @@ fun DashboardScreen(
             summary = repSummary,
             onDismiss = { reportDialogSummary = null },
             onExportPdf = {
-                val res = ReportExporter.exportAndSharePdf(context, mess.name, repSummary)
-                if (res.isFailure) {
-                    onShowMessage("Failed to generate PDF report")
+                scope.launch {
+                    val res = withContext(Dispatchers.IO) {
+                        ReportExporter.exportAndSharePdf(context, mess.name, repSummary)
+                    }
+                    if (res.isFailure) {
+                        onShowMessage("Failed to generate PDF report")
+                    }
                 }
             },
             onShareText = {

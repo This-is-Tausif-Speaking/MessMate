@@ -98,8 +98,10 @@ import com.example.ui.theme.TextTertiary
 import com.example.ui.theme.WarningAmber
 import com.example.util.Formatters
 import com.example.util.ImageUtils
+import com.example.util.UpdateUrlValidator
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.ui.res.stringResource
 
 @Composable
@@ -109,7 +111,7 @@ fun MemberAvatar(
     size: Dp = 44.dp,
     modifier: Modifier = Modifier
 ) {
-    val isEmbeddedPhoto = photoData.startsWith(ImageUtils.DATA_URI_PREFIX)
+    val isEmbeddedPhoto = ImageUtils.isEmbeddedImageDataUri(photoData)
     val decodedBitmap by produceState<ImageBitmap?>(initialValue = null, isEmbeddedPhoto, photoData) {
         value = if (isEmbeddedPhoto) {
             withContext(Dispatchers.Default) { ImageUtils.decodeBase64ToImageBitmapCached(photoData) }
@@ -135,7 +137,7 @@ fun MemberAvatar(
                     contentScale = ContentScale.Crop
                 )
             }
-            photoData.startsWith("http") -> {
+            UpdateUrlValidator.isAllowedAvatarUrl(photoData) -> {
                 AsyncImage(
                     model = photoData,
                     contentDescription = stringResource(R.string.avatar, name),
@@ -1196,6 +1198,7 @@ fun UpdateProfileDialog(
                         shape = CircleShape,
                         color = PrimaryCoral,
                         modifier = Modifier
+                            .minimumInteractiveComponentSize()
                             .size(30.dp)
                             .clip(CircleShape)
                             .clickable {
