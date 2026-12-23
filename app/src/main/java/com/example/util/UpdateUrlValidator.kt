@@ -22,8 +22,14 @@ object UpdateUrlValidator {
 
     fun isAllowedManifestUrl(rawUrl: String): Boolean {
         val uri = parseHttpsUri(rawUrl) ?: return false
+        if (uri.rawUserInfo != null) return false
         val host = uri.host?.lowercase() ?: return false
-        return host in allowedManifestHosts && uri.rawUserInfo == null
+        val path = uri.path.orEmpty()
+        return when (host) {
+            "github.com" -> allowedRepoPrefixes.any { path.startsWith(it, ignoreCase = true) }
+            "objects.githubusercontent.com", "release-assets.githubusercontent.com" -> true
+            else -> false
+        }
     }
 
     fun isAllowedApkUrl(rawUrl: String): Boolean {

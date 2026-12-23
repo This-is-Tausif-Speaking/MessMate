@@ -1098,7 +1098,7 @@ class MessRepository(
     private fun generateInviteCode(): String {
         val chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
         val random = SecureRandom()
-        return (1..6).map { chars[random.nextInt(chars.length)] }.joinToString("")
+        return (1..8).map { chars[random.nextInt(chars.length)] }.joinToString("")
     }
 
     private fun logStreamErrorIfActive(
